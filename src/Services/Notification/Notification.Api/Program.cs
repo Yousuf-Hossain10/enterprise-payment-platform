@@ -1,6 +1,8 @@
 using BuildingBlocks.Common;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Observability;
+using Microsoft.EntityFrameworkCore;
+using Notification.Application;
 using Notification.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,14 +12,21 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UsePlatformSerilog();
 builder.Services.AddPlatformObservability(serviceName: "notification-service");
 
-// Subscribes to the events this service cares about (Microservice-Responsibilities.md:
-// PaymentCaptured, PaymentFailed, WalletDebited, WalletCredited). No idempotency
-// check or real delivery logic yet - LoggingEventHandler is Day 39's scaffold,
-// Day 40 replaces it with the real ProcessedEvents-backed handler.
-builder.Services.AddRabbitMqConsumer();
-builder.Services.AddScoped<IEventHandler, LoggingEventHandler>();
+builder.Services.AddDbContext<NotificationDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("NotificationDb")));
 
-builder.Services.AddHealthChecks();
+builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
+builder.Services.AddScoped<ProcessEventCommandHandler>();
+
+// Subscribes to the events this service cares about (Microservice-Responsibilities.md:
+// PaymentCaptured, PaymentFailed, WalletDebited, WalletCredited). NotificationEventHandler
+// replaces Day 39's LoggingEventHandler scaffold with the real ProcessedEvents-backed,
+// template-rendering handler.
+builder.Services.AddRabbitMqConsumer();
+builder.Services.AddScoped<IEventHandler, NotificationEventHandler>();
+
+builder.Services.AddHealthChecks()
+    .AddNpgSql(builder.Configuration.GetConnectionString("NotificationDb")!, tags: [HealthCheckEndpointExtensions.ReadyTag]);
 
 builder.Services.AddControllers();
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
