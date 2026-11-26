@@ -1,0 +1,23 @@
+:host {
+  display: block;
+}
+
+.panel {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+form {
+  max-width: 24rem;
+}
+
+.from {
+  margin-top: 0;
+}
+
+.result {
+  margin-bottom: var(--space-3);
+}

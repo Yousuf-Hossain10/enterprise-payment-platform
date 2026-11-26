@@ -1,0 +1,102 @@
+<h1>Wallet</h1>
+
+@switch (store.status()) {
+  @case ('idle') {
+    <p role="status">Loading your accounts&hellip;</p>
+  }
+  @case ('loading') {
+    @if (!store.hasAccounts()) {
+      <p role="status">Loading your accounts&hellip;</p>
+    }
+  }
+  @case ('error') {
+    <div role="alert" class="panel">
+      <p>{{ store.error() }}</p>
+      <button type="button" (click)="retryLoad()">Try again</button>
+    </div>
+  }
+}
+
+@if (store.status() === 'ready' || store.hasAccounts()) {
+  @if (!store.hasAccounts()) {
+    <section aria-labelledby="open-heading" class="panel">
+      <h2 id="open-heading">Open your account</h2>
+      <p>You do not have an account yet. Open one to hold a balance and make payments.</p>
+      <button type="button" (click)="openAccount()" [disabled]="opening()">
+        {{ opening() ? 'Opening…' : 'Open a USD account' }}
+      </button>
+    </section>
+  } @else {
+    <section aria-labelledby="accounts-heading">
+      <h2 id="accounts-heading">Your accounts</h2>
+      <ul class="accounts">
+        @for (account of store.accounts(); track account.id) {
+          <li class="panel">
+            <span class="currency">{{ account.currency }}</span>
+            <span class="balance">
+              <span class="visually-hidden">Balance: </span>{{ format(account.balance, account.currency) }}
+            </span>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section aria-labelledby="fund-heading" class="panel">
+      <h2 id="fund-heading">Add test funds</h2>
+      <p class="hint">Simulation only &mdash; this adds pretend money so you can try payments. No real money moves.</p>
+
+      <form [formGroup]="fundForm" (ngSubmit)="fund()" novalidate [attr.aria-busy]="funding()">
+        @if (store.accounts().length > 1) {
+          <div class="field">
+            <label for="fund-account">Account</label>
+            <select id="fund-account" formControlName="accountId">
+              <option value="">Choose an account</option>
+              @for (account of store.accounts(); track account.id) {
+                <option [value]="account.id">{{ account.currency }} &mdash; {{ format(account.balance, account.currency) }}</option>
+              }
+            </select>
+            @if (fundForm.controls.accountId.touched && fundForm.controls.accountId.invalid) {
+              <p class="field-error" id="fund-account-error">Choose an account.</p>
+            }
+          </div>
+        }
+
+        <div class="field">
+          <label for="fund-amount">Amount</label>
+          <input
+            id="fund-amount"
+            type="text"
+            inputmode="decimal"
+            formControlName="amount"
+            autocomplete="off"
+            [attr.aria-invalid]="fundForm.controls.amount.touched && fundForm.controls.amount.invalid"
+            [attr.aria-describedby]="fundForm.controls.amount.touched && fundForm.controls.amount.invalid ? 'fund-amount-error' : null"
+          />
+          @if (fundForm.controls.amount.touched && fundForm.controls.amount.invalid) {
+            <p class="field-error" id="fund-amount-error">
+              @if (fundForm.controls.amount.hasError('required')) {
+                Enter an amount.
+              } @else if (fundForm.controls.amount.hasError('amountMax')) {
+                You can add at most {{ format(fundMax, 'USD') }} at a time.
+              } @else if (fundForm.controls.amount.hasError('amountPrecision')) {
+                Use at most two decimal places, for example 25.50.
+              } @else {
+                Enter an amount greater than zero.
+              }
+            </p>
+          }
+        </div>
+
+        <button type="submit" [disabled]="funding()">{{ funding() ? 'Adding…' : 'Add funds' }}</button>
+      </form>
+    </section>
+  }
+}
+
+<!-- Live regions stay in the DOM so assistive technology announces their text when it appears. -->
+<div role="status" class="notice">{{ notice() }}</div>
+<div role="alert" class="form-error">
+  @if (actionError(); as message) {
+    <p>{{ message }}</p>
+  }
+</div>

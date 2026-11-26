@@ -1,0 +1,118 @@
+<h1>Payments</h1>
+
+@switch (store.status()) {
+  @case ('idle') {
+    <p role="status">Loading your accounts&hellip;</p>
+  }
+  @case ('loading') {
+    @if (!store.hasAccounts()) {
+      <p role="status">Loading your accounts&hellip;</p>
+    }
+  }
+  @case ('error') {
+    <div role="alert" class="panel">
+      <p>{{ store.error() }}</p>
+      <button type="button" (click)="retryLoad()">Try again</button>
+    </div>
+  }
+}
+
+@if (store.status() === 'ready' && !store.hasAccounts()) {
+  <section class="panel" aria-labelledby="no-account-heading">
+    <h2 id="no-account-heading">You need an account first</h2>
+    <p>Payments are made from an account. <a routerLink="/wallet">Open one in your wallet</a>.</p>
+  </section>
+}
+
+@if (store.hasAccounts()) {
+  <section aria-labelledby="pay-heading" class="panel">
+    <h2 id="pay-heading">Make a payment</h2>
+
+    <form [formGroup]="form" (ngSubmit)="pay()" novalidate [attr.aria-busy]="submitting()">
+      @if (store.accounts().length > 1) {
+        <div class="field">
+          <label for="pay-account">Pay from</label>
+          <select
+            id="pay-account"
+            formControlName="accountId"
+            [attr.aria-invalid]="form.controls.accountId.touched && form.controls.accountId.invalid"
+            [attr.aria-describedby]="form.controls.accountId.touched && form.controls.accountId.invalid ? 'pay-account-error' : null"
+          >
+            <option value="">Choose an account</option>
+            @for (account of store.accounts(); track account.id) {
+              <option [value]="account.id">{{ account.currency }} &mdash; {{ format(account.balance, account.currency) }}</option>
+            }
+          </select>
+          @if (form.controls.accountId.touched && form.controls.accountId.invalid) {
+            <p class="field-error" id="pay-account-error">Choose an account to pay from.</p>
+          }
+        </div>
+      } @else {
+        <p class="from">
+          Paying from your {{ store.accounts()[0].currency }} account &mdash; balance
+          <strong>{{ format(store.accounts()[0].balance, store.accounts()[0].currency) }}</strong>
+        </p>
+      }
+
+      <div class="field">
+        <label for="pay-amount">Amount</label>
+        <input
+          id="pay-amount"
+          type="text"
+          inputmode="decimal"
+          formControlName="amount"
+          autocomplete="off"
+          [attr.aria-invalid]="form.controls.amount.touched && form.controls.amount.invalid"
+          [attr.aria-describedby]="form.controls.amount.touched && form.controls.amount.invalid ? 'pay-amount-error' : null"
+        />
+        @if (form.controls.amount.touched && form.controls.amount.invalid) {
+          <p class="field-error" id="pay-amount-error">
+            @if (form.controls.amount.hasError('required')) {
+              Enter an amount.
+            } @else if (form.controls.amount.hasError('amountPrecision')) {
+              Use at most two decimal places, for example 25.50.
+            } @else {
+              Enter an amount greater than zero.
+            }
+          </p>
+        }
+      </div>
+
+      <div class="field">
+        <label for="pay-reference">What is this payment for?</label>
+        <input
+          id="pay-reference"
+          type="text"
+          formControlName="reference"
+          autocomplete="off"
+          maxlength="100"
+          [attr.aria-invalid]="form.controls.reference.touched && form.controls.reference.invalid"
+          [attr.aria-describedby]="form.controls.reference.touched && form.controls.reference.invalid ? 'pay-reference-error' : null"
+        />
+        @if (form.controls.reference.touched && form.controls.reference.invalid) {
+          <p class="field-error" id="pay-reference-error">Enter a short reference, such as an order number.</p>
+        }
+      </div>
+
+      <button type="submit" [disabled]="submitting()">{{ submitting() ? 'Paying…' : 'Pay' }}</button>
+    </form>
+  </section>
+}
+
+<!-- Live regions stay in the DOM so assistive technology announces their text when it appears. -->
+<div role="status" class="result">
+  @if (captured(); as payment) {
+    <p>
+      Payment of <strong>{{ format(payment.amount, currencyOf(payment.accountId)) }}</strong> to
+      &ldquo;{{ payment.reference }}&rdquo; went through.
+      @if (balanceOf(payment.accountId); as balance) {
+        Your balance is now <strong>{{ format(balance, currencyOf(payment.accountId)) }}</strong>.
+      }
+    </p>
+  }
+</div>
+<div role="alert" class="form-error">
+  @if (failure(); as message) {
+    <p>{{ message }}</p>
+  }
+</div>

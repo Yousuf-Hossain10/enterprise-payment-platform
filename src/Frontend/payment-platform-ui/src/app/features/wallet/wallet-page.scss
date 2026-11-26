@@ -1,0 +1,47 @@
+:host {
+  display: block;
+}
+
+.panel {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.accounts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+}
+
+.currency {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.balance {
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.hint {
+  color: var(--text-muted);
+  margin-top: 0;
+}
+
+.notice {
+  margin-bottom: var(--space-3);
+}
+
+form {
+  max-width: 20rem;
+}

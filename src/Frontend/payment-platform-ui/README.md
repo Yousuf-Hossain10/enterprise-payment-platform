@@ -23,6 +23,13 @@ npm test           # Vitest, once:  npx ng test --watch=false
 - **`authGuard`** keeps signed-out users off `/wallet` and `/payments` and returns them to where they were going after sign-in. It is a convenience, not security: the gateway and services enforce authentication for real.
 - `returnUrl` is restricted to same-origin paths (open-redirect protection).
 
+## Wallet and payments
+
+- **`WalletStore`** (signals) holds the signed-in user's accounts once, shared by the wallet page and the payment form so they never disagree about a balance. It keeps showing the previous accounts while refreshing, and **clears itself the moment the user signs out** so the next person on this tab never sees the previous one's balances.
+- **Money-safe retries.** Every financial write sends an `Idempotency-Key`, and `AttemptKey` keeps it correct: the key is **reused** when a submit's outcome is unknown (network drop, 5xx) so the server recognises a replay instead of moving money twice, and **replaced** when the attempt had a definite outcome (success, or a 4xx refusal) or the user changed the request. A payment is *create* then *capture*; the capture key is `capture-<paymentId>`, so repeating a capture can never debit twice.
+- **Add test funds** is a labelled simulation (no real money). Amounts are validated as money: positive, at most two decimal places (a third would be silently rounded by someone), at most the per-request limit.
+- The frontend has no debit call: money leaves an account only through a captured payment.
+
 ## Structure
 
 ```text
