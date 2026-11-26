@@ -1,0 +1,13 @@
+groups:
+  - name: rabbitmq-dead-letter
+    rules:
+      # Any message sitting in a dead-letter queue means a consumer exhausted its
+      # retries on it (RabbitMqConsumerBackgroundService) - a human should look.
+      - alert: DeadLetterQueueNotEmpty
+        expr: rabbitmq_detailed_queue_messages_ready{queue=~".+[.]dlq"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dead-letter queue {{ $labels.queue }} has messages"
+          description: "{{ $value }} message(s) are waiting in {{ $labels.queue }}."

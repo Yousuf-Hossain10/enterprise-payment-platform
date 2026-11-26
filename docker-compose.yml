@@ -1,0 +1,80 @@
+# Local development infrastructure: Postgres, RabbitMQ, Redis and Prometheus.
+# Services themselves run from the IDE / `dotnet run` against these.
+#
+# Host ports match each service's appsettings.Development.json (Postgres 34567,
+# RabbitMQ AMQP 35672) so nothing needs reconfiguring. Credentials are
+# local-dev-only plaintext, per docs/Security-Model.md section 3.
+#
+#   docker compose up -d        start everything
+#   docker compose down         stop (data kept in named volumes)
+#   docker compose down -v      stop and wipe all data
+name: payment-platform
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: payment_platform
+      POSTGRES_PASSWORD: local-dev-payment-platform
+      POSTGRES_DB: payment_platform
+    ports:
+      - "34567:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Runs once, on first start of an empty data volume: database-per-service.
+      - ./infra/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payment_platform -d payment_platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: payment_platform
+      RABBITMQ_DEFAULT_PASS: local-dev-rabbitmq
+    ports:
+      - "35672:5672"     # AMQP
+      - "35673:15672"    # management UI -> http://localhost:35673
+      - "35692:15692"    # Prometheus metrics
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "local-dev-redis"]
+    ports:
+      - "36379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "local-dev-redis", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Scrapes RabbitMQ and evaluates the dead-letter-queue alert
+  # (infra/prometheus/alerts/rabbitmq-dlq.yml). UI: http://localhost:39090/alerts
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "39090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts:/etc/prometheus/alerts:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  redis-data:
+  prometheus-data:

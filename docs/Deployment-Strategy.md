@@ -1,5 +1,12 @@
 # Deployment Strategy
 
+> **Superseded for local development (2026-11-27):** local infrastructure now runs
+> on Docker Compose (`docker-compose.yml` at the repo root — Postgres, RabbitMQ,
+> Redis, Prometheus) rather than Docker Desktop Kubernetes, to remove the
+> cluster-reset/bootstrap overhead for a solo project. The section below is kept
+> as history; the Kubernetes deployment targets for later phases are to be
+> revisited before they are reached.
+
 ## Local Cluster: Docker Desktop Kubernetes, Not Kind
 
 The tutorial specifies a standalone `kind` cluster for local development. This project deviates: local development runs against **Docker Desktop's built-in Kubernetes** (`kubectl` context `docker-desktop`) instead.

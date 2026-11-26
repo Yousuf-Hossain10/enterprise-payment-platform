@@ -17,9 +17,12 @@ namespace BuildingBlocks.Messaging;
 /// (RabbitMQ delivers messages via the consumer's ReceivedAsync event) rather than
 /// poll-based, since that's how AMQP consumption actually works.
 ///
-/// A handler exception nacks-and-requeues the delivery rather than dropping it -
-/// without a dead-letter queue configured yet (Day 41), an immediate infinite
-/// retry loop is the safer default failure mode than silently losing the message.
+/// A handler exception is retried in-process up to
+/// RabbitMqConsumerOptions.MaxHandlerAttempts times with exponential backoff; if
+/// every attempt fails the delivery is rejected without requeue, which routes it
+/// through the queue's dead-letter exchange into "{QueueName}.dlq" instead of
+/// looping forever or being silently lost. The DLQ is what the depth alert
+/// (infra/alerts/rabbitmq-dlq-alert.yaml) watches.
 /// </summary>
 public sealed class RabbitMqConsumerBackgroundService : BackgroundService
 {
@@ -60,8 +63,26 @@ public sealed class RabbitMqConsumerBackgroundService : BackgroundService
         await _channel.ExchangeDeclareAsync(
             _rabbitMqOptions.ExchangeName, ExchangeType.Topic, durable: true, cancellationToken: stoppingToken);
 
+        // Dead-letter topology: rejected work-queue messages go to a direct DLX,
+        // which routes on the work queue's name into its dedicated DLQ. The DLQ
+        // is declared before the work queue so the DLX binding always has a target.
+        var deadLetterExchange = _consumerOptions.DeadLetterExchangeName(_rabbitMqOptions.ExchangeName);
+        await _channel.ExchangeDeclareAsync(
+            deadLetterExchange, ExchangeType.Direct, durable: true, cancellationToken: stoppingToken);
+        await _channel.QueueDeclareAsync(
+            _consumerOptions.DeadLetterQueueName, durable: true, exclusive: false, autoDelete: false,
+            cancellationToken: stoppingToken);
+        await _channel.QueueBindAsync(
+            _consumerOptions.DeadLetterQueueName, deadLetterExchange, _consumerOptions.QueueName,
+            cancellationToken: stoppingToken);
+
         await _channel.QueueDeclareAsync(
             _consumerOptions.QueueName, durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object?>
+            {
+                ["x-dead-letter-exchange"] = deadLetterExchange,
+                ["x-dead-letter-routing-key"] = _consumerOptions.QueueName
+            },
             cancellationToken: stoppingToken);
 
         foreach (var routingKey in _consumerOptions.RoutingKeys)
@@ -105,18 +126,33 @@ public sealed class RabbitMqConsumerBackgroundService : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredService<IEventHandler>();
 
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            await handler.HandleAsync(messageId, type, payload, stoppingToken);
-            await _channel!.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to handle {EventType} message {MessageId}; nacking for redelivery.",
-                type, messageId);
-            await _channel!.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: stoppingToken);
+            try
+            {
+                await handler.HandleAsync(messageId, type, payload, stoppingToken);
+                await _channel!.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (attempt >= _consumerOptions.MaxHandlerAttempts)
+                {
+                    _logger.LogError(
+                        ex,
+                        "Handling {EventType} message {MessageId} failed after {Attempts} attempts; dead-lettering to {DeadLetterQueue}.",
+                        type, messageId, attempt, _consumerOptions.DeadLetterQueueName);
+                    await _channel!.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
+                    return;
+                }
+
+                var delay = _consumerOptions.RetryBaseDelay * Math.Pow(2, attempt - 1);
+                _logger.LogWarning(
+                    ex,
+                    "Handling {EventType} message {MessageId} failed (attempt {Attempt}/{MaxAttempts}); retrying in {Delay}.",
+                    type, messageId, attempt, _consumerOptions.MaxHandlerAttempts, delay);
+                await Task.Delay(delay, stoppingToken);
+            }
         }
     }
 
