@@ -25,6 +25,7 @@ builder.Services.AddScoped<RecordEventCommandHandler>();
 // Read side: the cursor-paginated query API (AuditController, requires the audit:read permission).
 builder.Services.AddScoped<IAuditQueryRepository, AuditQueryRepository>();
 builder.Services.AddScoped<QueryAuditEntriesQueryHandler>();
+builder.Services.AddScoped<VerifyAuditChainQueryHandler>();
 
 builder.Services.AddPlatformJwtAuthentication();
 

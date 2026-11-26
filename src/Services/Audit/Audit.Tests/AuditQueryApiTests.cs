@@ -270,4 +270,84 @@ public class AuditQueryApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
     }
+
+    // ---- chain verification endpoint ----
+
+    [Fact]
+    public async Task Verifying_an_intact_chain_reports_valid_and_counts_every_entry()
+    {
+        var response = await ClientWithPermission().GetAsync("/api/v1/audit/verify");
+        var body = await ReadAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(body.GetProperty("isValid").GetBoolean());
+        Assert.Equal(60, body.GetProperty("entriesChecked").GetInt64());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("brokenAtSequence").ValueKind);
+    }
+
+    [Fact]
+    public async Task Verifying_requires_the_audit_read_permission()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync("/api/v1/audit/verify")).StatusCode);
+
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token("wallet:debit"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/audit/verify")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_tampered_row_is_located_exactly_and_earlier_entries_still_count_as_verified()
+    {
+        var client = ClientWithPermission();
+        var all = (await ReadAsync(await client.GetAsync("/api/v1/audit?limit=200&order=asc"))).GetProperty("items");
+        var tamperedSequence = all[29].GetProperty("sequence").GetInt64(); // the 30th entry
+
+        // A privileged operator who got past the role grants disables the trigger and edits history.
+        await using (var connection = new NpgsqlConnection(_postgres.GetConnectionString()))
+        {
+            await connection.OpenAsync();
+            foreach (var sql in new[]
+            {
+                "ALTER TABLE \"AuditEntries\" DISABLE TRIGGER audit_entries_no_update_delete;",
+                $"UPDATE \"AuditEntries\" SET \"Payload\" = 'forged' WHERE \"Sequence\" = {tamperedSequence};",
+                "ALTER TABLE \"AuditEntries\" ENABLE TRIGGER audit_entries_no_update_delete;"
+            })
+            {
+                await using var command = new NpgsqlCommand(sql, connection);
+                await command.ExecuteNonQueryAsync();
+            }
+        }
+
+        var body = await ReadAsync(await client.GetAsync("/api/v1/audit/verify"));
+
+        Assert.False(body.GetProperty("isValid").GetBoolean());
+        Assert.Equal(tamperedSequence, body.GetProperty("brokenAtSequence").GetInt64());
+        Assert.Equal(29, body.GetProperty("entriesChecked").GetInt64());
+        Assert.Contains("modified", body.GetProperty("reason").GetString());
+
+        // Starting after the forged row, the rest of the chain is still internally consistent.
+        var after = await ReadAsync(await client.GetAsync($"/api/v1/audit/verify?fromSequence={tamperedSequence + 1}"));
+        Assert.True(after.GetProperty("isValid").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Verifying_from_a_later_sequence_checks_only_that_suffix()
+    {
+        var client = ClientWithPermission();
+        var all = (await ReadAsync(await client.GetAsync("/api/v1/audit?limit=200&order=asc"))).GetProperty("items");
+        var from = all[40].GetProperty("sequence").GetInt64();
+
+        var body = await ReadAsync(await client.GetAsync($"/api/v1/audit/verify?fromSequence={from}"));
+
+        Assert.True(body.GetProperty("isValid").GetBoolean());
+        Assert.Equal(20, body.GetProperty("entriesChecked").GetInt64());
+    }
+
+    [Fact]
+    public async Task A_negative_from_sequence_is_rejected()
+    {
+        var response = await ClientWithPermission().GetAsync("/api/v1/audit/verify?fromSequence=-1");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

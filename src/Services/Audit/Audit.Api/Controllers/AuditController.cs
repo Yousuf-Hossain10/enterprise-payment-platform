@@ -20,8 +20,13 @@ namespace Audit.Api.Controllers;
 public class AuditController : ControllerBase
 {
     private readonly QueryAuditEntriesQueryHandler _queryHandler;
+    private readonly VerifyAuditChainQueryHandler _verifyHandler;
 
-    public AuditController(QueryAuditEntriesQueryHandler queryHandler) => _queryHandler = queryHandler;
+    public AuditController(QueryAuditEntriesQueryHandler queryHandler, VerifyAuditChainQueryHandler verifyHandler)
+    {
+        _queryHandler = queryHandler;
+        _verifyHandler = verifyHandler;
+    }
 
     /// <summary>
     /// Lists audit entries, newest first by default, filtered by any combination of entity,
@@ -68,6 +73,33 @@ public class AuditController : ControllerBase
         return Ok(AuditPageResponse.From(result.Value!));
     }
 
+    /// <summary>
+    /// Walks the hash chain and reports whether it is intact - the tamper-evidence check. An
+    /// edited row is reported as a hash mismatch; a removed, inserted or reordered row as a
+    /// broken link, each with the sequence where the chain first stops being valid. Read-only,
+    /// but scans the log, so it is O(entries): intended for operators and scheduled checks, not
+    /// for every request. <c>fromSequence</c> verifies from a later point (the link into it is
+    /// still checked).
+    /// </summary>
+    [HttpGet("verify")]
+    [ProducesResponseType(typeof(ChainVerificationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Verify([FromQuery] long? fromSequence, CancellationToken cancellationToken)
+    {
+        var result = await _verifyHandler.HandleAsync(new VerifyAuditChainQuery(fromSequence), cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid verification request",
+                detail: result.Error,
+                instance: HttpContext.Request.Path);
+        }
+
+        return Ok(ChainVerificationResponse.From(result.Value!));
+    }
+
     private static bool TryParseOrder(string value, out AuditOrder order)
     {
         switch (value.ToLowerInvariant())
@@ -112,4 +144,16 @@ public record AuditPageResponse(IReadOnlyList<AuditEntryResponse> Items, string?
 {
     public static AuditPageResponse From(AuditPage page) =>
         new(page.Items.Select(AuditEntryResponse.From).ToList(), page.NextCursor);
+}
+
+public record ChainVerificationResponse(
+    bool IsValid,
+    long EntriesChecked,
+    long? LastCheckedSequence,
+    long? BrokenAtSequence,
+    string? Reason)
+{
+    public static ChainVerificationResponse From(AuditChainReport report) => new(
+        report.Verification.IsValid, report.EntriesChecked, report.LastCheckedSequence,
+        report.Verification.BrokenAtSequence, report.Verification.Reason);
 }
