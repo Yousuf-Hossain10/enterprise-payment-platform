@@ -1,3 +1,4 @@
+using BuildingBlocks.Common;
 using System.Text.Json;
 using BuildingBlocks.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,7 @@ public class PaymentRepository : IPaymentRepository
         Id = Guid.NewGuid(),
         Type = type,
         Payload = JsonSerializer.Serialize(payload),
+        CorrelationId = CorrelationContext.Current,
         OccurredAtUtc = DateTime.UtcNow
     });
 

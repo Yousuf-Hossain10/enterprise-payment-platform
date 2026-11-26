@@ -2,7 +2,7 @@
 
 *Companion to the tutorial and ADR log. This is where the capstone becomes a documented journey instead of just a finished repo — the journal is often more valuable to a hiring conversation than the code itself, because it shows how you think.*
 
-Keep this as `docs/journal/` — one entry file per session (`2026-07-28-phase-3-bootstrap.md`) or one running file, whichever you'll actually maintain. Consistency matters more than format purity.
+Keep this as `docs/journal/` — one entry file per session (`2026-07-28-phase-3-local-infra.md`) or one running file, whichever you'll actually maintain. Consistency matters more than format purity.
 
 ---
 
@@ -130,6 +130,8 @@ Check these off as you can genuinely pass the "explain it to a junior dev" test 
 | 10 | BFF pattern | ☐ | |
 | 12 | Health checks vs start-up ordering | ☐ | |
 | 12 | Network segmentation as a trust boundary | ☐ | |
+| 13 | Migrations as a job vs. at start-up | ☐ | |
+| 13 | Backup verification (restore-tested backups) | ☐ | |
 | 14 | Deployment strategies (rolling/blue-green/canary) | ☐ | |
 | 15 | Three pillars of observability | ☐ | |
 | 15 | SLI / SLO / error budgets | ☐ | |

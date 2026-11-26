@@ -13,7 +13,6 @@ namespace Payment.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/payments")]
-[Produces("application/json")]
 [Authorize]
 public class PaymentsController : ControllerBase
 {

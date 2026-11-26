@@ -29,6 +29,11 @@ builder.Services.AddScoped<VerifyAuditChainQueryHandler>();
 
 builder.Services.AddPlatformJwtAuthentication();
 
+// Publishes the chain head to the log on an interval - the external anchor that lets verification
+// prove history was not rewritten wholesale (see AuditAnchorBackgroundService).
+builder.Services.AddValidatedOptions<AuditAnchorOptions>("AuditAnchor");
+builder.Services.AddHostedService<AuditAnchorBackgroundService>();
+
 // Audit records EVERYTHING published to the platform exchange: the "#" routing key matches
 // every routing key on the topic exchange, so event types added to any service later are
 // audited without touching this service (see appsettings "RabbitMqConsumer").

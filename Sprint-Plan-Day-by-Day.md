@@ -61,8 +61,6 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 
 **Sprint goal:** one command stands up the entire local platform.
 
-> **Changed 2026-11-27:** Days 7–10 were originally built on a local Kubernetes cluster (kind/Docker Desktop, Helm, bootstrap scripts). Kubernetes was dropped from the whole project as disproportionate for a solo project; local infrastructure is now Docker Compose (`docker-compose.yml`). The table below describes the Compose end state.
-
 | Day | Focus | Commit |
 |---|---|---|
 | 7 | Compose file: Postgres (database-per-service init script), shared network and volumes | `feat(infra): add docker compose with postgres and per-service databases` |
@@ -185,9 +183,16 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 | 61 | Network isolation: separate `edge` / `backend` / `data` networks so only the gateway is reachable from outside and only services can reach databases | `feat(compose): isolate edge, backend, and data networks` |
 | 62 | Full-stack smoke test (`up`, register → fund → pay → notification), verify network isolation blocks disallowed calls; journal entry | `test(compose): verify full stack smoke test and network isolation` |
 
-## Phase 13 — *(removed)*
+## Phase 13 — Environments & Operability *(Week 17, Days 63–66)*
 
-Originally Helm charts (Days 63–66). Removed with Kubernetes on 2026-11-27 — there is nothing to template. Days 63–66 are unallocated buffer: use them to catch up on Learning Journal backlog or deepen test coverage for the phases already built.
+**Sprint goal:** the same stack runs correctly as dev, staging and prod, schema changes are applied deliberately, and data can be backed up and restored with proof.
+
+| Day | Focus | Commit |
+|---|---|---|
+| 63 | Per-environment Compose overrides (`dev` / `staging` / `prod`): image tags, resource limits, log levels, published ports; `docker compose config` validated for each | `feat(compose): add per-environment overrides for dev, staging, and prod` |
+| 64 | One-shot migration runner: EF migrations applied as the database owner by a dedicated job, services run as restricted roles; never at application start-up | `feat(compose): add one-shot migration job separate from service start-up` |
+| 65 | Postgres backup and restore scripts for every service database; restore into a scratch instance and prove it (row counts, audit chain verification) | `feat(ops): add postgres backup and verified restore scripts` |
+| 66 | Environment parity check (prod overrides change only tags/limits/levels, never topology); document the environment and operability model; ADR-0021; journal entry | `docs: document environment model and finalize operability adr` |
 
 ## Phase 14 — GitHub Actions CI/CD *(Weeks 17–18, Days 67–72)*
 

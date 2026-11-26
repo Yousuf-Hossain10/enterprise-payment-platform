@@ -83,3 +83,6 @@ app.MapPlatformHealthChecks();
 app.UseOpenTelemetryPrometheusScrapingEndpoint();
 
 app.Run();
+
+// Exposes the entry point to WebApplicationFactory-based tests.
+public partial class Program;

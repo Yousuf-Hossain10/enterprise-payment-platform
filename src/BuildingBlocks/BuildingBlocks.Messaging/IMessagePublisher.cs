@@ -10,5 +10,5 @@ public interface IMessagePublisher
     /// which meant a consumer had no stable identifier to key a ProcessedEvents
     /// check on at all.
     /// </param>
-    Task PublishAsync(Guid messageId, string type, string payload, CancellationToken cancellationToken);
+    Task PublishAsync(Guid messageId, string type, string payload, string? correlationId, CancellationToken cancellationToken);
 }

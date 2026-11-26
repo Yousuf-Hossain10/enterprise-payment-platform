@@ -48,5 +48,5 @@ The deciding factor isn't "which is more impressive on a resume" — it's which 
 
 ## Action Items
 
-1. [x] Add RabbitMQ to the local infrastructure (`docker-compose.yml`; originally a Helm install in `bootstrap.sh`)
+1. [x] Add RabbitMQ to the local infrastructure (`docker-compose.yml`)
 2. [x] Document DLQ and retry conventions in `Logging-Strategy.md`

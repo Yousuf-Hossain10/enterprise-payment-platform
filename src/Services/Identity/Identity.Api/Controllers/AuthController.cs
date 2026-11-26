@@ -6,7 +6,6 @@ namespace Identity.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/auth")]
-[Produces("application/json")]
 public class AuthController : ControllerBase
 {
     private readonly RegisterUserCommandHandler _registerHandler;

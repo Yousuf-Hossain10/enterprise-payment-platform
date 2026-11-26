@@ -1,4 +1,5 @@
 using System.Text;
+using BuildingBlocks.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -123,6 +124,9 @@ public sealed class RabbitMqConsumerBackgroundService : BackgroundService
         var type = ea.BasicProperties.Type ?? "Unknown";
         var payload = Encoding.UTF8.GetString(ea.Body.ToArray());
 
+        // Restore the publisher's correlation id for the duration of handling, so logs and any events
+        // the handler enqueues in turn stay part of the same traceable request.
+        using var correlation = CorrelationContext.Begin(ea.BasicProperties.CorrelationId);
         using var scope = _scopeFactory.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredService<IEventHandler>();
 

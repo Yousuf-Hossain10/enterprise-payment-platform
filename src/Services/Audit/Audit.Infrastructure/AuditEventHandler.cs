@@ -1,4 +1,5 @@
 using Audit.Application;
+using BuildingBlocks.Common;
 using BuildingBlocks.Messaging;
 
 namespace Audit.Infrastructure;
@@ -16,6 +17,9 @@ public class AuditEventHandler : IEventHandler
 
     public async Task HandleAsync(Guid messageId, string type, string payload, CancellationToken cancellationToken)
     {
-        await _recordEvent.HandleAsync(new RecordEventCommand(messageId, type, payload), cancellationToken);
+        // The consumer restores the publisher's correlation id (AMQP CorrelationId) around handling, so it
+        // is read from the ambient context rather than threaded through IEventHandler.
+        await _recordEvent.HandleAsync(
+            new RecordEventCommand(messageId, type, payload, CorrelationContext.Current), cancellationToken);
     }
 }

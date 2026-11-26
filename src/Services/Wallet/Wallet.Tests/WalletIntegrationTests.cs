@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BuildingBlocks.Common;
 using BuildingBlocks.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
@@ -215,6 +216,35 @@ public class WalletIntegrationTests : IAsyncLifetime
         Assert.Equal(30m, payload.Amount);
         Assert.Equal("order-1", payload.Reference);
         Assert.Equal(idempotencyKey, payload.IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task The_outbox_message_carries_the_correlation_id_of_the_request_that_caused_it()
+    {
+        var accountId = await SeedAccountAsync(100m);
+
+        using (CorrelationContext.Begin("corr-wallet-1"))
+        {
+            var result = await _debitHandler.HandleAsync(
+                new DebitCommand(accountId, 30m, Guid.NewGuid().ToString(), "order-1"), CancellationToken.None);
+            Assert.True(result.IsSuccess);
+        }
+
+        var message = await _db.OutboxMessages.SingleAsync(m => m.Type == "WalletDebited");
+        Assert.Equal("corr-wallet-1", message.CorrelationId);
+    }
+
+    [Fact]
+    public async Task An_event_raised_outside_any_request_has_no_correlation_id_rather_than_an_invented_one()
+    {
+        var accountId = await SeedAccountAsync(100m);
+
+        var result = await _debitHandler.HandleAsync(
+            new DebitCommand(accountId, 30m, Guid.NewGuid().ToString(), "order-1"), CancellationToken.None);
+        Assert.True(result.IsSuccess);
+
+        var message = await _db.OutboxMessages.SingleAsync(m => m.Type == "WalletDebited");
+        Assert.Null(message.CorrelationId);
     }
 
     [Fact]

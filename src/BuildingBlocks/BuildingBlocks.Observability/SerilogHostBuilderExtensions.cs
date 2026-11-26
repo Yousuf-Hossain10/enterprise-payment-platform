@@ -8,8 +8,8 @@ public static class SerilogHostBuilderExtensions
 {
     /// <summary>
     /// Structured JSON logging to stdout, per docs/Logging-Strategy.md - never plain
-    /// interpolated strings, never a local log file (container-native: the cluster's
-    /// log pipeline collects stdout into Loki). Enrich.FromLogContext() is what makes
+    /// interpolated strings, never a local log file (container-native: the Docker log driver
+    /// collects stdout into Loki). Enrich.FromLogContext() is what makes
     /// the correlation-ID middleware's LogContext.PushProperty (BuildingBlocks.Common,
     /// Day 12) actually reach emitted log events.
     /// </summary>

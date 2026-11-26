@@ -45,6 +45,8 @@ builder.Services.AddHttpClient<IWalletClient, WalletClient>((sp, client) =>
         var options = sp.GetRequiredService<IOptions<WalletClientOptions>>().Value;
         client.BaseAddress = new Uri(options.BaseUrl);
     })
+    // Outermost, so the correlation header is set once and every retry carries it.
+    .AddCorrelationIdForwarding()
     .AddTransientHttpErrorPolicy(p => p.WaitAndRetryAsync(3, i => TimeSpan.FromMilliseconds(200 * i)))
     .AddTransientHttpErrorPolicy(p => p.CircuitBreakerAsync(5, TimeSpan.FromSeconds(30)));
 
@@ -78,3 +80,6 @@ app.MapPlatformHealthChecks();
 app.UseOpenTelemetryPrometheusScrapingEndpoint();
 
 app.Run();
+
+// Exposes the entry point to WebApplicationFactory-based tests.
+public partial class Program;

@@ -67,7 +67,7 @@ namespace Audit.Infrastructure.Migrations
             // granted SELECT and INSERT only: UPDATE, DELETE and TRUNCATE fail with "permission denied".
             // A table owner can always re-grant itself anything, so this layer only constrains a role
             // that is NOT the owner - which is exactly why the service must not run as the owner.
-            // The role is created by infra/postgres-init (cluster-level, with its password kept out of
+            // The role is created by infra/postgres-init (instance-wide, with its password kept out of
             // migrations); the grant is skipped when the role does not exist so migrations still apply
             // on a bare database.
             migrationBuilder.Sql(@"REVOKE ALL ON TABLE ""AuditEntries"" FROM PUBLIC;");

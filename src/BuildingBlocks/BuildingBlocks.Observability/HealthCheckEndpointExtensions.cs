@@ -9,8 +9,8 @@ public static class HealthCheckEndpointExtensions
 {
     /// <summary>
     /// Tag a service-specific check (DB, broker, ...) with this to include it in
-    /// readiness, per docs/Deployment-Strategy.md - a pod isn't "up" for traffic
-    /// routing until its readiness endpoint reports healthy, including a real check
+    /// readiness, per docs/Deployment-Strategy.md - a container isn't "healthy" for dependents
+    /// until its readiness endpoint reports healthy, including a real check
     /// against its dependencies. Liveness deliberately runs zero checks: "is the
     /// process alive" shouldn't fail because a downstream dependency is down.
     /// </summary>

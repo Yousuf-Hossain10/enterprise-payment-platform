@@ -57,9 +57,9 @@ Both options are "append-only by convention" at some level — Postgres through 
 
 ## Consequences
 
-- Immutability is layered defence, not a guarantee. The Security Model should state plainly that a database superuser can bypass the triggers and that the chain only *detects* it; an external anchor (periodically publishing the head hash somewhere the operator cannot rewrite) is the production-grade next step and is not implemented.
+- Immutability is layered defence, not a guarantee. A database superuser can bypass the triggers, and the chain alone only *detects* tampering. The head hash is therefore published periodically to the log pipeline (`AuditAnchorBackgroundService`) and `verify` can check an anchor, which exposes even a full rewrite with recomputed hashes; the anchor's strength is that of the log store, and a write-once target (object-lock storage, a transparency log) is the production-grade next step, not implemented.
 - Audit writes are serialised: a sustained event rate beyond a few thousand per second would need chain sharding (per-entity or per-partition chains) or an event store. Not a concern at this platform's volume; noted as the known ceiling.
-- The audit log is only as complete as what crosses the event bus. Audit never reads other services' databases, so an action that publishes no event is invisible to it — the correlation-id and event-coverage gaps are tracked separately (Day 44 flag).
+- The audit log is only as complete as what crosses the event bus. Audit never reads other services' databases, so an action that publishes no event is invisible to it. Correlation ids now travel with events (outbox → AMQP property → consumer context), so entries can be tied back to the originating request.
 - Retention is "keep forever" in the simulation (`docs/Audit-Retention-Policy.md`); a real system would partition and archive by time, which is straightforward on a table and would need design work on a hash chain (anchored segments).
 - Migrating to an event store later is feasible: entries are self-contained, ordered by `Sequence`, and the chain can be verified and exported before cut-over.
 
@@ -71,4 +71,4 @@ Both options are "append-only by convention" at some level — Postgres through 
 4. [x] Hash-chain verification endpoint; seed 50,000 entries and measure queries, plans and verification (Day 46).
 5. [x] Document the retention policy (`docs/Audit-Retention-Policy.md`).
 6. [ ] Review this ADR and set Status to Accepted (or amend).
-7. [ ] Decide whether to implement an external head-hash anchor, and whether to propagate correlation ids through the outbox (Day 44 flag).
+7. [x] Publish the head hash as an anchor and verify against it; propagate correlation ids through the outbox, the AMQP message and the consumer.

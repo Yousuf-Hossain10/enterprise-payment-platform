@@ -350,4 +350,106 @@ public class AuditQueryApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    // ---- external anchor ----
+
+    [Fact]
+    public async Task Verification_reports_the_current_head_so_it_can_be_recorded_as_the_next_anchor()
+    {
+        var client = ClientWithPermission();
+        var all = (await ReadAsync(await client.GetAsync("/api/v1/audit?limit=200&order=desc"))).GetProperty("items");
+        var newest = all[0];
+
+        var body = await ReadAsync(await client.GetAsync("/api/v1/audit/verify"));
+
+        Assert.Equal(newest.GetProperty("sequence").GetInt64(), body.GetProperty("headSequence").GetInt64());
+        Assert.Equal(newest.GetProperty("hash").GetString(), body.GetProperty("headHash").GetString());
+    }
+
+    [Fact]
+    public async Task A_matching_anchor_verifies_and_survives_new_entries_being_appended_after_it()
+    {
+        var client = ClientWithPermission();
+        var head = await ReadAsync(await client.GetAsync("/api/v1/audit/verify"));
+        var sequence = head.GetProperty("headSequence").GetInt64();
+        var hash = head.GetProperty("headHash").GetString();
+
+        await SeedAsync("after-anchor", "WalletDebited", Day.AddDays(20));
+
+        var body = await ReadAsync(await client.GetAsync($"/api/v1/audit/verify?anchorSequence={sequence}&anchorHash={hash}"));
+
+        Assert.True(body.GetProperty("isValid").GetBoolean());
+        Assert.Equal(61, body.GetProperty("entriesChecked").GetInt64());
+    }
+
+    [Fact]
+    public async Task A_full_rewrite_with_recomputed_hashes_passes_the_chain_check_but_not_the_anchor()
+    {
+        var client = ClientWithPermission();
+        var head = await ReadAsync(await client.GetAsync("/api/v1/audit/verify"));
+        var anchorSequence = head.GetProperty("headSequence").GetInt64();
+        var anchorHash = head.GetProperty("headHash").GetString();
+
+        // An attacker with full database control rewrites an early entry AND recomputes every later hash,
+        // so the chain is perfectly self-consistent. Triggers disabled, as a superuser can.
+        await using (var db = new AuditDbContext(new DbContextOptionsBuilder<AuditDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options))
+        {
+            var entries = await db.AuditEntries.AsNoTracking().OrderBy(e => e.Sequence).ToListAsync();
+            await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+            await connection.OpenAsync();
+            await ExecAsync(connection, "ALTER TABLE \"AuditEntries\" DISABLE TRIGGER audit_entries_no_update_delete;");
+
+            string? previousHash = null;
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                var payload = i == 5 ? "{\"forged\":true}" : e.Payload;
+                var hash = Audit.Domain.AuditEntry.ComputeHash(
+                    e.Id, e.EventMessageId, e.EventType, e.EntityId, payload, e.CorrelationId, e.OccurredAtUtc, previousHash);
+                await using var update = new NpgsqlCommand(
+                    "UPDATE \"AuditEntries\" SET \"Payload\" = @p, \"PreviousHash\" = @prev, \"Hash\" = @h WHERE \"Sequence\" = @s", connection);
+                update.Parameters.AddWithValue("p", payload);
+                update.Parameters.AddWithValue("prev", (object?)previousHash ?? DBNull.Value);
+                update.Parameters.AddWithValue("h", hash);
+                update.Parameters.AddWithValue("s", e.Sequence);
+                await update.ExecuteNonQueryAsync();
+                previousHash = hash;
+            }
+
+            await ExecAsync(connection, "ALTER TABLE \"AuditEntries\" ENABLE TRIGGER audit_entries_no_update_delete;");
+        }
+
+        // The forgery is undetectable from inside the database...
+        var withoutAnchor = await ReadAsync(await client.GetAsync("/api/v1/audit/verify"));
+        Assert.True(withoutAnchor.GetProperty("isValid").GetBoolean());
+
+        // ...but the hash published before the attack no longer matches.
+        var withAnchor = await ReadAsync(await client.GetAsync($"/api/v1/audit/verify?anchorSequence={anchorSequence}&anchorHash={anchorHash}"));
+        Assert.False(withAnchor.GetProperty("isValid").GetBoolean());
+        Assert.Contains("rewritten", withAnchor.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task An_anchor_for_an_entry_that_no_longer_exists_fails_verification()
+    {
+        var body = await ReadAsync(await ClientWithPermission().GetAsync($"/api/v1/audit/verify?anchorSequence=999999&anchorHash={new string('a', 64)}"));
+
+        Assert.False(body.GetProperty("isValid").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("anchorSequence=5")]
+    [InlineData("anchorHash=abc")]
+    public async Task An_anchor_must_supply_both_the_sequence_and_the_hash(string query)
+    {
+        var response = await ClientWithPermission().GetAsync($"/api/v1/audit/verify?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private static async Task ExecAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
 }

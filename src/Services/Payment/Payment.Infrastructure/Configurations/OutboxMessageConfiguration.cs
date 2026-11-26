@@ -13,6 +13,7 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
 
         builder.Property(m => m.Type).IsRequired();
         builder.Property(m => m.Payload).IsRequired();
+        builder.Property(m => m.CorrelationId).HasMaxLength(200);
 
         // OutboxDispatcherBackgroundService polls for unprocessed messages on this
         // filter - an index keeps that query cheap as the table grows.

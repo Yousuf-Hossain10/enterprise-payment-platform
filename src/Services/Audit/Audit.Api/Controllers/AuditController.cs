@@ -79,14 +79,31 @@ public class AuditController : ControllerBase
     /// broken link, each with the sequence where the chain first stops being valid. Read-only,
     /// but scans the log, so it is O(entries): intended for operators and scheduled checks, not
     /// for every request. <c>fromSequence</c> verifies from a later point (the link into it is
-    /// still checked).
+    /// still checked). Supply <c>anchorSequence</c> and <c>anchorHash</c> - a head the service
+    /// previously logged (see the "Audit chain anchor" log events) - to also prove history was not
+    /// rewritten wholesale: the entry at that sequence must still carry exactly that hash. The
+    /// response's <c>headSequence</c>/<c>headHash</c> are the next anchor to record.
     /// </summary>
     [HttpGet("verify")]
     [ProducesResponseType(typeof(ChainVerificationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Verify([FromQuery] long? fromSequence, CancellationToken cancellationToken)
+    public async Task<IActionResult> Verify(
+        [FromQuery] long? fromSequence,
+        [FromQuery] long? anchorSequence,
+        [FromQuery] string? anchorHash,
+        CancellationToken cancellationToken)
     {
-        var result = await _verifyHandler.HandleAsync(new VerifyAuditChainQuery(fromSequence), cancellationToken);
+        if (anchorSequence.HasValue != !string.IsNullOrWhiteSpace(anchorHash))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid verification request",
+                detail: "anchorSequence and anchorHash must be supplied together.",
+                instance: HttpContext.Request.Path);
+        }
+
+        var anchor = anchorSequence is { } sequence ? new AuditAnchor(sequence, anchorHash!) : null;
+        var result = await _verifyHandler.HandleAsync(new VerifyAuditChainQuery(fromSequence, anchor), cancellationToken);
 
         if (!result.IsSuccess)
         {
@@ -151,9 +168,12 @@ public record ChainVerificationResponse(
     long EntriesChecked,
     long? LastCheckedSequence,
     long? BrokenAtSequence,
-    string? Reason)
+    string? Reason,
+    long? HeadSequence,
+    string? HeadHash)
 {
     public static ChainVerificationResponse From(AuditChainReport report) => new(
         report.Verification.IsValid, report.EntriesChecked, report.LastCheckedSequence,
-        report.Verification.BrokenAtSequence, report.Verification.Reason);
+        report.Verification.BrokenAtSequence, report.Verification.Reason,
+        report.HeadSequence, report.HeadHash);
 }

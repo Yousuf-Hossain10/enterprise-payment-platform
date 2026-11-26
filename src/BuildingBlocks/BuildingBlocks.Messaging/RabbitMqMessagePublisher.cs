@@ -22,7 +22,7 @@ public sealed class RabbitMqMessagePublisher : IMessagePublisher, IAsyncDisposab
         _options = options.Value;
     }
 
-    public async Task PublishAsync(Guid messageId, string type, string payload, CancellationToken cancellationToken)
+    public async Task PublishAsync(Guid messageId, string type, string payload, string? correlationId, CancellationToken cancellationToken)
     {
         var channel = await GetChannelAsync(cancellationToken);
 
@@ -31,7 +31,8 @@ public sealed class RabbitMqMessagePublisher : IMessagePublisher, IAsyncDisposab
         {
             Persistent = true,
             Type = type,
-            MessageId = messageId.ToString()
+            MessageId = messageId.ToString(),
+            CorrelationId = correlationId
         };
 
         await channel.BasicPublishAsync(

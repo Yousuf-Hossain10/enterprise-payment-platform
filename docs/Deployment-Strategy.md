@@ -2,7 +2,7 @@
 
 ## Local Infrastructure: Docker Compose
 
-Local infrastructure and (from Phase 12) the full platform run on **Docker Compose** — `docker-compose.yml` at the repository root. Kubernetes (kind, Docker Desktop Kubernetes, Helm, Ingress, NetworkPolicies) was originally planned and partly built, then dropped from the whole project on 2026-11-27 as disproportionate for a solo project: a local cluster added setup time, fragility (clusters resetting on Docker restarts) and a large surface to learn that wasn't the point of the capstone. See ADR-0020.
+Local infrastructure and (from Phase 12) the full platform run on **Docker Compose** — `docker-compose.yml` at the repository root, with per-environment override files from Phase 13. See ADR-0020 for why Compose.
 
 Daily workflow:
 
@@ -44,7 +44,7 @@ There is one real environment: a developer machine running Docker Compose. `dev`
 | **staging** | A dress rehearsal of the production configuration | Production-like resource limits, `Information` logging |
 | **prod** | The "as if this were real" configuration, built and pushed by the CI release job behind a manual approval gate (Phase 14) | Strict resource limits, restart policies, only the gateway published, images pinned to a git SHA |
 
-Introduced in Phase 12 as Compose override files (`deploy/compose/staging.yml`, `deploy/compose/prod.yml`) layered over the base file (`docker compose -f docker-compose.yml -f deploy/compose/prod.yml up`). Only image tag, resource limits and log verbosity vary — the set of services and networks does not, so a bug caught in dev is exercising the same topology prod runs.
+Introduced in Phase 13 as Compose override files (`deploy/compose/staging.yml`, `deploy/compose/prod.yml`) layered over the base file (`docker compose -f docker-compose.yml -f deploy/compose/prod.yml up`). Only image tag, resource limits and log verbosity vary — the set of services and networks does not, so a bug caught in dev is exercising the same topology prod runs.
 
 ## Rollout Strategy
 

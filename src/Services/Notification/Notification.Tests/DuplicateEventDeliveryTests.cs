@@ -112,13 +112,13 @@ public class DuplicateEventDeliveryTests : IAsyncLifetime
             if (burst)
             {
                 await Task.WhenAll(Enumerable.Range(0, deliveries)
-                    .Select(_ => publisher.PublishAsync(messageId, "PaymentCaptured", payload, CancellationToken.None)));
+                    .Select(_ => publisher.PublishAsync(messageId, "PaymentCaptured", payload, null, CancellationToken.None)));
             }
             else
             {
                 for (var i = 0; i < deliveries; i++)
                 {
-                    await publisher.PublishAsync(messageId, "PaymentCaptured", payload, CancellationToken.None);
+                    await publisher.PublishAsync(messageId, "PaymentCaptured", payload, null, CancellationToken.None);
                     var settle = DateTime.UtcNow.AddSeconds(10);
                     while (await CountSentAsync(messageId) == 0 && DateTime.UtcNow < settle)
                         await Task.Delay(100);

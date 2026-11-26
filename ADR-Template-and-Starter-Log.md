@@ -103,7 +103,7 @@ The deciding factor isn't "which is more impressive on a resume" — it's which 
 - Revisit trigger: if a future exploration wants to demonstrate event replay or stream processing, that's the moment to evaluate Kafka as a follow-up ADR
 
 ## Action Items
-1. [x] Add RabbitMQ to the local infrastructure (originally a Helm install in `bootstrap.sh`; now `docker-compose.yml`)
+1. [x] Add RabbitMQ to the local infrastructure (`docker-compose.yml`)
 2. [x] Document DLQ and retry conventions in `Logging-Strategy.md`
 
 ---
@@ -179,6 +179,7 @@ Work through these in phase order. For each, spend real time on the "why," not j
 | ADR-0017 | 17 | Load testing tool: k6 vs. Gatling vs. JMeter | What does each optimize for (scripting ergonomics vs. protocol coverage vs. ecosystem maturity)? |
 | ADR-0018 | 18 | Risk service fail-open vs. fail-closed on outage | If you were the business owner, not the engineer, which failure mode would you actually want — and does that change your answer? |
 | ADR-0019 | 19 | Reporting service: rebuild-on-demand vs. always-on replica | What does "always eventually consistent" cost you operationally that a rebuild-on-demand model avoids, and vice versa? |
-| ADR-0020 | 3 | Local infrastructure: Docker Compose vs. Kubernetes (kind / Docker Desktop) | What did a local Kubernetes cluster actually buy a solo project, and what did it cost in setup, fragility and cognitive load? |
+| ADR-0020 | 3 | Local infrastructure: Docker Compose vs. host-installed services vs. Testcontainers only | Which local-setup property matters most for a payments platform under test — reproducibility, disposability, or fidelity to production — and what does each option sacrifice? |
+| ADR-0021 | 13 | Migrations: one-shot job as database owner vs. at service start-up | What can go wrong when a service migrates its own schema on boot, and what does running as a restricted role buy you? |
 
-Add new rows as you discover more decisions mid-implementation — the log above is a floor, not a ceiling. ADR-0020 is a live example: the local-infrastructure approach changed mid-project (kind, then Docker Desktop Kubernetes, then Docker Compose) and got added rather than left undocumented. ADR-0011, -0012, -0013 and -0016 were removed when Kubernetes was dropped — their numbers are intentionally not reused.
+Add new rows as you discover more decisions mid-implementation — the log above is a floor, not a ceiling. ADR-0020 is a live example: the local-infrastructure approach was revisited mid-project and recorded rather than left undocumented. ADR numbers 0011, 0012, 0013 and 0016 are intentionally unused.

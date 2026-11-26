@@ -2,7 +2,7 @@
 
 *A step-by-step walkthrough for building the platform described in `Enterprise_Payment_Platform_Developer_Instruction.md`, incorporating the expanded phase breakdown and security model from `Phase4-17_Breakdown_and_Security_Model.md`.*
 
-This tutorial covers all 17 phases at a **build-along depth**: every phase explains what you're building and why, walks through the concrete steps, and includes representative code/config for the patterns that matter most (concurrency-safe wallet ledger, saga orchestration, outbox pattern, K8s manifests, CI/CD pipeline, observability wiring). It does not print every line of every microservice — for repetitive services (e.g. Notification, Audit) it shows the pattern once and tells you where to repeat it.
+This tutorial covers all 17 phases at a **build-along depth**: every phase explains what you're building and why, walks through the concrete steps, and includes representative code/config for the patterns that matter most (concurrency-safe wallet ledger, saga orchestration, outbox pattern, Compose full stack, CI/CD pipeline, observability wiring). It does not print every line of every microservice — for repetitive services (e.g. Notification, Audit) it shows the pattern once and tells you where to repeat it.
 
 **How to use this**: work through phases in order. Each phase ends with a "Definition of Done" checklist — don't move on until it's checked off, per the project's own execution rule ("complete one phase at a time, wait for review before beginning the next").
 
@@ -31,7 +31,7 @@ Treat these as part of the Definition of Done, not optional extras — an ADR wr
 11. [Phase 10 — Angular Frontend](#phase-10)
 12. [Phase 11 — Docker Packaging](#phase-11)
 13. [Phase 12 — Compose Full Stack](#phase-12)
-14. [Phase 13 — *(removed)*](#phase-13)
+14. [Phase 13 — Environments & Operability](#phase-13)
 15. [Phase 14 — GitHub Actions CI/CD](#phase-14)
 16. [Phase 15 — Observability Stack](#phase-15)
 17. [Phase 16 — Security Hardening](#phase-16)
@@ -751,9 +751,44 @@ services:
 ---
 
 <a id="phase-13"></a>
-## Phase 13 — *(removed)*
+## Phase 13 — Environments & Operability
 
-This phase was Helm charts. It was removed along with Kubernetes: Compose files are already parameterized through env files, so there is nothing further to package. The phase number is kept so later phase numbers and cross-references stay stable.
+**Goal**: the same stack runs as dev, staging and prod with only configuration differing; schema changes are applied by a deliberate, privileged job rather than by whichever service starts first; and backups are proven by restoring them.
+
+### Per-environment overrides
+
+```text
+docker-compose.yml          # the topology: services, networks, health checks (shared by every environment)
+deploy/compose/
+├── dev.yml                 # published infra ports, Debug logging, relaxed limits
+├── staging.yml             # prod-like limits, Information logging
+└── prod.yml                # strict limits, only the gateway published, images pinned to a git SHA
+```
+
+```bash
+docker compose -f docker-compose.yml -f deploy/compose/prod.yml config --quiet   # validates the merged file
+```
+
+Only image tag, resource limits, log level and published ports may differ between environments — **never which services or networks exist**. A parity check (diffing `docker compose config` output between environments after masking those fields) turns that rule into a test.
+
+### Migrations as a job
+
+1. A `migrate` one-shot service (`restart: "no"`) runs each service's EF migrations as the database **owner**, then exits. Application services `depends_on: migrate: condition: service_completed_successfully`.
+2. Services themselves connect as restricted roles (e.g. `audit_writer` can only `SELECT`/`INSERT`), so they could not apply migrations even if asked to.
+3. A service that crash-loops on start-up must never be able to leave a migration half-applied — which is why migration is not part of application start-up.
+
+### Backup and restore
+
+1. A script dumps every service database (`pg_dump --format=custom`) to a timestamped directory.
+2. A restore script loads the dump into a *scratch* Postgres container and **verifies** it: row counts per table against the source, and — for Audit — `GET /api/v1/audit/verify`-equivalent hash-chain verification of the restored data.
+3. An unverified backup is not a backup. The restore check is what the Phase 17 runbooks cite.
+
+### Definition of Done
+
+- [ ] `docker compose -f docker-compose.yml -f deploy/compose/<env>.yml config --quiet` passes for dev, staging and prod
+- [ ] The parity check proves environments differ only in tag, limits, log level and published ports
+- [ ] Migrations run only through the migration job; services start against an already-migrated database and run as restricted roles
+- [ ] A backup is restored into a scratch instance and verified (row counts match; the audit hash chain verifies)
 
 ---
 

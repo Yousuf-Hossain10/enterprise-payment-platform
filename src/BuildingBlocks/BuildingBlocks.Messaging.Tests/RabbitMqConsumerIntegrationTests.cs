@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using BuildingBlocks.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -81,7 +82,7 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
         try
         {
             var messageId = Guid.NewGuid();
-            await publisher.PublishAsync(messageId, "TestEvent", "{\"hello\":\"world\"}", CancellationToken.None);
+            await publisher.PublishAsync(messageId, "TestEvent", "{\"hello\":\"world\"}", null, CancellationToken.None);
 
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (handler.Received.IsEmpty && DateTime.UtcNow < deadline)
@@ -129,9 +130,9 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
         await Task.Delay(1000);
         try
         {
-            await publisher.PublishAsync(Guid.NewGuid(), "UnwantedEvent", "{}", CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "UnwantedEvent", "{}", null, CancellationToken.None);
             var wantedId = Guid.NewGuid();
-            await publisher.PublishAsync(wantedId, "WantedEvent", "{}", CancellationToken.None);
+            await publisher.PublishAsync(wantedId, "WantedEvent", "{}", null, CancellationToken.None);
 
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (handler.Received.IsEmpty && DateTime.UtcNow < deadline)
@@ -144,6 +145,55 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
             var received = Assert.Single(handler.Received);
             Assert.Equal(wantedId, received.MessageId);
             Assert.Equal("WantedEvent", received.Type);
+        }
+        finally
+        {
+            await consumer.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class CorrelationCapturingHandler : IEventHandler
+    {
+        public ConcurrentBag<string?> Seen { get; } = [];
+
+        public Task HandleAsync(Guid messageId, string type, string payload, CancellationToken cancellationToken)
+        {
+            Seen.Add(CorrelationContext.Current);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task The_publishers_correlation_id_is_restored_around_the_handler_and_cleared_afterwards()
+    {
+        var rabbitMqOptions = BuildRabbitMqOptions();
+        await using var publisher = new RabbitMqMessagePublisher(rabbitMqOptions);
+        var handler = new CorrelationCapturingHandler();
+        await using var provider = new ServiceCollection().AddSingleton<IEventHandler>(handler).BuildServiceProvider();
+
+        var consumer = new RabbitMqConsumerBackgroundService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            rabbitMqOptions,
+            Options.Create(new RabbitMqConsumerOptions { QueueName = $"test-queue-{Guid.NewGuid():N}", RoutingKeys = ["CorrEvent"] }),
+            NullLogger<RabbitMqConsumerBackgroundService>.Instance);
+
+        await consumer.StartAsync(CancellationToken.None);
+        await Task.Delay(1000);
+        try
+        {
+            await publisher.PublishAsync(Guid.NewGuid(), "CorrEvent", "{}", "corr-from-publisher", CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "CorrEvent", "{}", null, CancellationToken.None);
+
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (handler.Seen.Count < 2 && DateTime.UtcNow < deadline)
+                await Task.Delay(100);
+
+            Assert.Equal(2, handler.Seen.Count);
+            Assert.Contains("corr-from-publisher", handler.Seen);
+            // A message published without one is handled with no correlation id, and the first
+            // message's value does not leak into it.
+            Assert.Contains(null, handler.Seen);
+            Assert.Null(CorrelationContext.Current);
         }
         finally
         {

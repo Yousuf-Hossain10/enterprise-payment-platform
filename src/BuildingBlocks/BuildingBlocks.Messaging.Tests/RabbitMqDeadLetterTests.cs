@@ -92,7 +92,7 @@ public class RabbitMqDeadLetterTests : IAsyncLifetime
         await Task.Delay(1000);
         try
         {
-            await publisher.PublishAsync(Guid.NewGuid(), "PoisonEvent", "{}", CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "PoisonEvent", "{}", null, CancellationToken.None);
 
             await WaitUntilAsync(async () => await DeadLetterDepthAsync(rabbitMqOptions, consumerOptions.DeadLetterQueueName) > 0);
 
@@ -128,7 +128,7 @@ public class RabbitMqDeadLetterTests : IAsyncLifetime
         await Task.Delay(1000);
         try
         {
-            await publisher.PublishAsync(Guid.NewGuid(), "TransientEvent", "{}", CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "TransientEvent", "{}", null, CancellationToken.None);
 
             await WaitUntilAsync(() => Task.FromResult(handler.Calls >= 2));
             await Task.Delay(500); // let any (incorrect) dead-lettering show up

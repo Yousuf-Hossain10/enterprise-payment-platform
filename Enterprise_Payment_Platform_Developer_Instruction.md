@@ -150,7 +150,7 @@ Implement sequentially:
 7.  Angular Frontend.
 8.  Docker packaging.
 9.  Compose full stack.
-10. *(removed)*
+10. Environments and operability.
 11. GitHub Actions enterprise CI/CD.
 12. Observability stack.
 13. Security hardening.

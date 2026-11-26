@@ -138,7 +138,7 @@ public class AuditPipelineTests : IAsyncLifetime
         try
         {
             foreach (var message in published)
-                await publisher.PublishAsync(message.Id, message.Type, message.Payload, CancellationToken.None);
+                await publisher.PublishAsync(message.Id, message.Type, message.Payload, null, CancellationToken.None);
 
             await WaitForEntriesAsync(published.Length);
             var chain = await ReadChainAsync();
@@ -155,6 +155,46 @@ public class AuditPipelineTests : IAsyncLifetime
 
             Assert.True(AuditChain.Verify(chain).IsValid);
             Assert.Equal(0u, await QueueDepthAsync(consumerOptions.DeadLetterQueueName));
+        }
+        finally
+        {
+            await consumer.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task A_published_correlation_id_is_recorded_on_the_audit_entry_and_queryable_by_it()
+    {
+        var rabbit = RabbitMqConnection();
+        await using var publisher = new RabbitMqMessagePublisher(rabbit.Options);
+        await using var provider = BuildAuditServices();
+
+        var consumerOptions = new RabbitMqConsumerOptions
+        {
+            QueueName = $"audit-test-{Guid.NewGuid():N}",
+            RoutingKeys = ["#"],
+            RetryBaseDelay = TimeSpan.FromMilliseconds(100)
+        };
+        var consumer = new RabbitMqConsumerBackgroundService(
+            provider.GetRequiredService<IServiceScopeFactory>(), rabbit.Options,
+            Options.Create(consumerOptions), NullLogger<RabbitMqConsumerBackgroundService>.Instance);
+
+        await consumer.StartAsync(CancellationToken.None);
+        await Task.Delay(1000);
+        try
+        {
+            var withId = Guid.NewGuid();
+            var withoutId = Guid.NewGuid();
+            var payload = Json(new { AccountId = Guid.NewGuid(), Amount = 5m, OccurredAtUtc = DateTime.UtcNow });
+            await publisher.PublishAsync(withId, "WalletDebited", payload, "corr-e2e-77", CancellationToken.None);
+            await publisher.PublishAsync(withoutId, "WalletDebited", payload, null, CancellationToken.None);
+
+            await WaitForEntriesAsync(2);
+            var chain = await ReadChainAsync();
+
+            Assert.Equal("corr-e2e-77", Assert.Single(chain, e => e.EventMessageId == withId).CorrelationId);
+            Assert.Null(Assert.Single(chain, e => e.EventMessageId == withoutId).CorrelationId);
+            Assert.True(AuditChain.Verify(chain).IsValid);
         }
         finally
         {
@@ -186,7 +226,7 @@ public class AuditPipelineTests : IAsyncLifetime
             var messageId = Guid.NewGuid();
             var payload = Json(new { AccountId = Guid.NewGuid(), Amount = 5m, Reference = "r", IdempotencyKey = "k", OccurredAtUtc = DateTime.UtcNow });
             await Task.WhenAll(Enumerable.Range(0, 6)
-                .Select(_ => publisher.PublishAsync(messageId, "WalletDebited", payload, CancellationToken.None)));
+                .Select(_ => publisher.PublishAsync(messageId, "WalletDebited", payload, null, CancellationToken.None)));
 
             await WaitForEntriesAsync(1);
             // Let every duplicate be consumed; none may produce a second entry.

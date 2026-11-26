@@ -104,9 +104,13 @@ This addendum splits the compressed "PHASES 4–17" section into individually sc
 
 ---
 
-## PHASE 13 — *(removed)*
+## PHASE 13 — Environments & Operability
 
-Originally Helm charts. Removed with Kubernetes (2026-11-27); the phase number is kept so later phase numbers stay stable.
+**Goal:** The same stack runs as dev, staging and prod with only configuration differing, schema changes are applied by a deliberate job, and backups are proven by restoring them.
+
+**Deliverables:** per-environment Compose override files (tag, limits, log level, published ports only), a one-shot migration job run as the database owner with services connecting as restricted roles, Postgres backup/restore scripts, and an environment parity check.
+
+**Definition of Done:** `docker compose config` passes for every environment; the parity check proves environments differ only in the allowed fields; migrations run only through the job; a backup is restored into a scratch instance and verified (row counts, audit hash chain).
 
 ---
 

@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
-using Serilog.Context;
 
 namespace BuildingBlocks.Common;
 
@@ -20,7 +19,7 @@ public class CorrelationIdMiddleware
         context.TraceIdentifier = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
 
-        using (LogContext.PushProperty("CorrelationId", correlationId))
+        using (CorrelationContext.Begin(correlationId))
         {
             await _next(context);
         }

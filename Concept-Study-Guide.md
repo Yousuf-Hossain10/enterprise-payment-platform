@@ -51,6 +51,11 @@ Use this alongside the Learning Journal — the "explain it like I'm teaching a 
 **Why it matters:** most "works on my machine" failures trace back to start-up races and unintended network reachability, not to the services themselves.
 **Test yourself:** What happens to traffic routing if your readiness probe is misconfigured to always return 200, even while the app is unable to reach Postgres?
 
+### Phase 13 — Environments & Operability
+**Concepts:** configuration-only environment differences (and why topology must never differ), migrations as a privileged job versus start-up code, restricted runtime database roles, backup verification (a backup you have not restored is a hope, not a backup).
+**Why it matters:** most production data-loss and "it worked in staging" incidents come from environments that quietly diverged or from backups nobody ever tried to restore.
+**Test yourself:** If the service that owns a table is also the thing that migrates it on start-up, what happens when two instances boot at once, or when a migration fails halfway?
+
 ### Phase 14 — GitHub Actions CI/CD
 **Concepts:** deployment strategies (rolling, blue-green, canary) and their different risk/rollback profiles, the idea of a "quality gate" as an enforced, non-optional check.
 **Why it matters:** CI/CD design reflects an organization's actual risk tolerance — a senior engineer can explain the trade-off, not just configure the YAML.
