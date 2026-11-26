@@ -1,6 +1,20 @@
-@Gateway.Api_HostAddress = http://localhost:5227
+@Gateway = http://localhost:5227
 
-GET {{Gateway.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Public: register (routed to Identity, no token needed)
+POST {{Gateway}}/api/v1/auth/register
+Content-Type: application/json
 
-###
+{ "email": "someone@example.com", "password": "a-long-enough-password" }
+
+### Public: login
+POST {{Gateway}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "someone@example.com", "password": "a-long-enough-password" }
+
+### Protected: needs "Authorization: Bearer <accessToken>" - 401 without it, rejected at the gateway
+GET {{Gateway}}/api/v1/payments/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{accessToken}}
+
+### Health
+GET {{Gateway}}/health/ready

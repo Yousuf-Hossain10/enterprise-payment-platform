@@ -17,6 +17,10 @@ public class CorrelationIdMiddleware
         var correlationId = ResolveCorrelationId(context.Request.Headers);
 
         context.TraceIdentifier = correlationId;
+        // Write the resolved id back onto the request: when the client sent none and one was generated here,
+        // anything that forwards the request headers (the gateway's reverse proxy) then passes the SAME id on
+        // downstream instead of leaving each service to mint its own.
+        context.Request.Headers[HeaderName] = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
 
         using (CorrelationContext.Begin(correlationId))
