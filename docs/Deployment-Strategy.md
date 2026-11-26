@@ -26,6 +26,21 @@ Application services run from the IDE or `dotnet run` against the published host
 
 Host ports are deliberately in the `3xxxx` range to avoid colliding with other software on a developer machine. They match each service's `appsettings.Development.json`, so nothing needs reconfiguring when the stack is recreated.
 
+### Service ports when running from the IDE
+
+Services run on their `launchSettings.json` HTTP ports; the Gateway (the single origin the frontend uses) is the only thing a client should ever call. The gateway's `appsettings.Development.json` points each cluster at these:
+
+| Service | Local HTTP port |
+|---|---|
+| Gateway | `5227` |
+| Identity | `5182` |
+| Wallet | `5107` |
+| Payment | `5019` |
+| Notification | `5053` |
+| Audit | `5285` |
+
+Inside the Compose network (Phase 12) every service listens on `8080` and is addressed by its Compose service name (`http://identity-service:8080`, ...), which is what the base `appsettings.json` files already use.
+
 Grafana and Loki join the Compose stack in Phase 15 (observability).
 
 ## `BuildingBlocks.Observability` + EF Core Npgsql: Pin `Npgsql.OpenTelemetry` to 8.x

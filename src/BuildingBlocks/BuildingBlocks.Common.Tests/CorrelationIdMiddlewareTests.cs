@@ -51,6 +51,54 @@ public class CorrelationIdMiddlewareTests
     }
 
     [Fact]
+    public async Task MakesTheResolvedIdVisibleOnTheRequestHeaders_SoAForwardingProxyPassesTheSameIdOn()
+    {
+        string? seenOnRequest = null;
+        var builder = new WebHostBuilder()
+            .Configure(app =>
+            {
+                app.UseCorrelationId();
+                app.Run(context =>
+                {
+                    seenOnRequest = context.Request.Headers[CorrelationIdMiddleware.HeaderName].ToString();
+                    return context.Response.WriteAsync("ok");
+                });
+            });
+        using var server = new TestServer(builder);
+        using var client = server.CreateClient();
+
+        var response = await client.GetAsync("/");
+
+        // No header was sent: the generated id is on the request as well as the response, and they agree.
+        Assert.Equal(response.Headers.GetValues(CorrelationIdMiddleware.HeaderName).Single(), seenOnRequest);
+        Assert.False(string.IsNullOrEmpty(seenOnRequest));
+    }
+
+    [Fact]
+    public async Task SetsCorrelationContext_ForTheDurationOfTheRequestOnly()
+    {
+        string? during = null;
+        var builder = new WebHostBuilder()
+            .Configure(app =>
+            {
+                app.UseCorrelationId();
+                app.Run(context =>
+                {
+                    during = CorrelationContext.Current;
+                    return context.Response.WriteAsync("ok");
+                });
+            });
+        using var server = new TestServer(builder);
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Add(CorrelationIdMiddleware.HeaderName, "ctx-1");
+
+        await client.GetAsync("/");
+
+        Assert.Equal("ctx-1", during);
+        Assert.Null(CorrelationContext.Current);
+    }
+
+    [Fact]
     public async Task SetsTraceIdentifier_ToCorrelationId()
     {
         string? observedTraceIdentifier = null;

@@ -58,6 +58,18 @@ Event names use past tense per `Coding-Standards.md`'s naming convention; all ar
 
 **Publishes/Consumes:** nothing on the event bus — the Gateway is purely synchronous, sitting between the Angular frontend and every service's HTTP API.
 
+**Route table** (YARP, `Gateway.Api/appsettings.json` → `ReverseProxy`; no path rewriting — each service owns `/api/v1/<resource>`):
+
+| Public path (gateway) | Service | Gateway auth |
+|---|---|---|
+| `/api/v1/auth/**` | Identity | anonymous (register, login, refresh) |
+| `/api/v1/wallet/**` | Wallet | JWT required |
+| `/api/v1/payments/**` | Payment | JWT required |
+| `/api/v1/notifications/**` | Notification | JWT required |
+| `/api/v1/audit/**` | Audit | JWT required (the service additionally requires `audit:read`) |
+
+The gateway **authenticates** (validates the JWT with the shared signing key, so unauthenticated traffic never costs a downstream call) but does **not authorize** — each service still validates the token and enforces its own permissions. It also guarantees a correlation id on every request (the client's, or a generated one written onto the forwarded request) and turns its own 401/403 and YARP's 502/504 into RFC 7807 `problem+json`. Cluster addresses are Compose service names in `appsettings.json` and `localhost` ports in the (gitignored) `appsettings.Development.json`. Rate limiting is added in Phase 16 (Day 81). `Wallet.Api` and `Notification.Api` expose no HTTP resources yet; their routes exist so the table is complete and will start returning real responses as those endpoints are added.
+
 ## Ownership Cross-Check
 
 | Data | Owning Service | Who else touches it, and how |
