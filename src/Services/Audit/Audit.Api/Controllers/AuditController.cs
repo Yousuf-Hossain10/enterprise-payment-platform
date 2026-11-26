@@ -1,0 +1,115 @@
+using Audit.Application;
+using Audit.Domain;
+using BuildingBlocks.Security;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Audit.Api.Controllers;
+
+/// <summary>
+/// Read-only query API over the audit log. There is deliberately no write, update or delete
+/// route: entries are created only by consuming events, and the database itself refuses to
+/// let this service change them.
+///
+/// Requires the "audit:read" permission. Identity issues no roles on registration yet, so by
+/// default nobody can read the audit log until an operator is explicitly granted the
+/// permission - the fail-closed default for the most sensitive data in the platform.
+/// </summary>
+[ApiController]
+[Route("api/v1/audit")]
+[RequirePermission(Permissions.AuditRead)]
+public class AuditController : ControllerBase
+{
+    private readonly QueryAuditEntriesQueryHandler _queryHandler;
+
+    public AuditController(QueryAuditEntriesQueryHandler queryHandler) => _queryHandler = queryHandler;
+
+    /// <summary>
+    /// Lists audit entries, newest first by default, filtered by any combination of entity,
+    /// event type, correlation id and time range. Paginated with an opaque cursor
+    /// (docs/API-Guidelines.md): pass the previous response's nextCursor as <c>cursor</c>;
+    /// nextCursor is null on the last page.
+    /// </summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(AuditPageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Query(
+        [FromQuery] string? entityId,
+        [FromQuery] string? type,
+        [FromQuery] string? correlationId,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
+        [FromQuery] string? cursor,
+        [FromQuery] int limit = QueryAuditEntriesQueryHandler.DefaultLimit,
+        [FromQuery] string order = "desc",
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryParseOrder(order, out var parsedOrder))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid audit query",
+                detail: "order must be 'asc' or 'desc'.",
+                instance: HttpContext.Request.Path);
+        }
+
+        var result = await _queryHandler.HandleAsync(
+            new QueryAuditEntriesQuery(entityId, type, correlationId, from, to, cursor, limit, parsedOrder),
+            cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid audit query",
+                detail: result.Error,
+                instance: HttpContext.Request.Path);
+        }
+
+        return Ok(AuditPageResponse.From(result.Value!));
+    }
+
+    private static bool TryParseOrder(string value, out AuditOrder order)
+    {
+        switch (value.ToLowerInvariant())
+        {
+            case "desc":
+                order = AuditOrder.NewestFirst;
+                return true;
+            case "asc":
+                order = AuditOrder.OldestFirst;
+                return true;
+            default:
+                order = default;
+                return false;
+        }
+    }
+}
+
+public static class Permissions
+{
+    public const string AuditRead = "audit:read";
+}
+
+public record AuditEntryResponse(
+    Guid Id,
+    long Sequence,
+    Guid EventMessageId,
+    string EventType,
+    string EntityId,
+    string? CorrelationId,
+    DateTime OccurredAtUtc,
+    DateTime RecordedAtUtc,
+    string Payload,
+    string? PreviousHash,
+    string Hash)
+{
+    public static AuditEntryResponse From(AuditEntry e) => new(
+        e.Id, e.Sequence, e.EventMessageId, e.EventType, e.EntityId, e.CorrelationId,
+        e.OccurredAtUtc, e.RecordedAtUtc, e.Payload, e.PreviousHash, e.Hash);
+}
+
+public record AuditPageResponse(IReadOnlyList<AuditEntryResponse> Items, string? NextCursor)
+{
+    public static AuditPageResponse From(AuditPage page) =>
+        new(page.Items.Select(AuditEntryResponse.From).ToList(), page.NextCursor);
+}

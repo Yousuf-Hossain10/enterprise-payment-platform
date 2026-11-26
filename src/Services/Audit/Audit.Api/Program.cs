@@ -3,6 +3,7 @@ using Audit.Infrastructure;
 using BuildingBlocks.Common;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Observability;
+using BuildingBlocks.Security;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,6 +21,12 @@ builder.Services.AddDbContext<AuditDbContext>(options =>
 
 builder.Services.AddScoped<IAuditRepository, AuditRepository>();
 builder.Services.AddScoped<RecordEventCommandHandler>();
+
+// Read side: the cursor-paginated query API (AuditController, requires the audit:read permission).
+builder.Services.AddScoped<IAuditQueryRepository, AuditQueryRepository>();
+builder.Services.AddScoped<QueryAuditEntriesQueryHandler>();
+
+builder.Services.AddPlatformJwtAuthentication();
 
 // Audit records EVERYTHING published to the platform exchange: the "#" routing key matches
 // every routing key on the topic exchange, so event types added to any service later are
@@ -49,6 +56,7 @@ app.UseHttpsRedirection();
 app.UseCorrelationId();
 app.UseProblemDetailsExceptionHandler();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -56,3 +64,6 @@ app.MapPlatformHealthChecks();
 app.UseOpenTelemetryPrometheusScrapingEndpoint();
 
 app.Run();
+
+// Exposes the entry point to WebApplicationFactory-based tests.
+public partial class Program;
