@@ -17,7 +17,7 @@ Application services run from the IDE or `dotnet run` against the published host
 
 | Component | Host port | Notes |
 |---|---|---|
-| Postgres | `34567` | user `payment_platform`; databases `identity`, `wallet`, `payment`, `notification` created by `infra/postgres-init/01-create-databases.sh` on first start of an empty volume (Audit's database is added when Phase 9 is reached) |
+| Postgres | `34567` | user `payment_platform`; databases `identity`, `wallet`, `payment`, `notification`, `audit` created by `infra/postgres-init/01-create-databases.sh` on first start of an empty volume |
 | RabbitMQ AMQP | `35672` | user `payment_platform` |
 | RabbitMQ management UI | `35673` | http://localhost:35673 |
 | RabbitMQ Prometheus metrics | `35692` | per-queue metrics served on `/metrics/detailed` |
@@ -60,7 +60,7 @@ Everything below is local-dev-only plaintext, per `Security-Model.md` §3 — no
 ### Postgres
 
 - **Host/port:** `localhost:34567` from the host; `postgres:5432` from inside the Compose network.
-- **Users:** `payment_platform` is the sole user and owns every per-service database.
+- **Users:** `payment_platform` owns every per-service database and runs migrations. `audit_writer` (password `local-dev-audit-writer`, local only) is the Audit Service's *runtime* role: it can only `SELECT` and `INSERT` into `AuditEntries`, so audit history cannot be updated or deleted by the running service. Existing volumes need the role/database created by hand — see the comment in the init script.
 - **Password:** `local-dev-payment-platform` (local only).
 - **Database-per-service** (per `Microservice-Responsibilities.md`): one shared Postgres instance, a separate database per service. Connection strings live under `ConnectionStrings:<Service>Db` in each service's `appsettings.json`, with the local host/port in the gitignored `appsettings.Development.json`.
 
