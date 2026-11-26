@@ -83,3 +83,63 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+// ---- Forms (shared by every feature) ----
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+
+  label {
+    font-weight: 600;
+  }
+}
+
+input,
+select {
+  font: inherit;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+
+  &[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+}
+
+.field-error,
+.form-error p {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.9375rem;
+}
+
+.form-error {
+  margin-bottom: var(--space-3);
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: var(--space-2) var(--space-4);
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+
+  &.link-button {
+    color: var(--text);
+    background: transparent;
+    border-color: var(--border);
+  }
+}

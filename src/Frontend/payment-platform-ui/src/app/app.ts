@@ -3,6 +3,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, skip } from 'rxjs';
 
+import { AuthService } from './core/auth/auth.service';
+
 @Component({
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
@@ -11,6 +13,8 @@ import { filter, skip } from 'rxjs';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class App {
+  protected readonly auth = inject(AuthService);
+
   private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
 
   constructor() {
@@ -30,6 +34,10 @@ export class App {
   protected skipToMain(event: Event): void {
     event.preventDefault();
     this.focusMain();
+  }
+
+  protected signOut(): void {
+    this.auth.logout().subscribe();
   }
 
   private focusMain(): void {

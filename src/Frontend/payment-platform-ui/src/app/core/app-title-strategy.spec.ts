@@ -3,13 +3,15 @@ import { Title } from '@angular/platform-browser';
 import { Router, TitleStrategy, provideRouter } from '@angular/router';
 
 import { routes } from '../app.routes';
+import { provideAuthStub } from '../testing/auth-testing';
 import { API_BASE_URL } from './api-config';
 import { AppTitleStrategy } from './app-title-strategy';
 
 describe('AppTitleStrategy', () => {
+  // Signed in, so the guarded wallet and payments routes resolve to their own pages (and titles).
   beforeEach(() =>
     TestBed.configureTestingModule({
-      providers: [provideRouter(routes), { provide: TitleStrategy, useClass: AppTitleStrategy }],
+      providers: [provideRouter(routes), { provide: TitleStrategy, useClass: AppTitleStrategy }, provideAuthStub(true).provider],
     }),
   );
 

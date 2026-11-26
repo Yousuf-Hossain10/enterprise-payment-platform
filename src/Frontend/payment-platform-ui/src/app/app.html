@@ -8,7 +8,14 @@
     <a routerLink="/payments" routerLinkActive="active" ariaCurrentWhenActive="page">Payments</a>
   </nav>
 
-  <a class="signin" routerLink="/login" routerLinkActive="active" ariaCurrentWhenActive="page">Sign in</a>
+  <div class="session">
+    @if (auth.isAuthenticated()) {
+      <span class="session-user">{{ auth.email() ?? 'Signed in' }}</span>
+      <button type="button" class="link-button" (click)="signOut()">Sign out</button>
+    } @else {
+      <a routerLink="/login" routerLinkActive="active" ariaCurrentWhenActive="page">Sign in</a>
+    }
+  </div>
 </header>
 
 <main id="main" #main tabindex="-1">
