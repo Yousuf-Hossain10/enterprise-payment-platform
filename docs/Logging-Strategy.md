@@ -3,7 +3,7 @@
 ## Structured Logging
 
 - Every service logs via Serilog (wired once in `BuildingBlocks.Observability`, Phase 4, Day 15) emitting **structured JSON**, never plain interpolated strings — every log statement is a set of named properties (`{AccountId}`, `{PaymentId}`, `{CorrelationId}`), not a formatted sentence with values baked in. This is what makes the logs queryable in Loki by field rather than by regex over free text.
-- Log output goes to stdout/stderr (container-native), collected by the cluster's log pipeline into Loki (Phase 3 install, Phase 15 dashboards/verification) — no service writes to a local log file.
+- Log output goes to stdout/stderr (container-native), collected from the Docker log driver into Loki (added to the Compose stack and verified in Phase 15) — no service writes to a local log file.
 
 ## Correlation-ID Propagation
 
@@ -33,4 +33,4 @@ Business-significant events (money movement, payment state transitions, auth fai
 
 ## Ownership
 
-- Loki is the query/storage backend for logs (installed Phase 3, dashboards/verification Phase 15). Grafana is the query UI — logs are never queried by `kubectl logs`-grepping in normal operation, only as a last-resort fallback if the pipeline itself is down.
+- Loki is the query/storage backend for logs (added to the Compose stack in Phase 15). Grafana is the query UI — logs are never queried by `docker logs`-grepping in normal operation, only as a last-resort fallback if the pipeline itself is down.

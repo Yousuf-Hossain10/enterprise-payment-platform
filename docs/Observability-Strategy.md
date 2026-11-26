@@ -14,7 +14,7 @@ All three are queried through **Grafana** as the single pane of glass — no sep
 
 - Every service gets metrics, health checks, and trace instrumentation "for free" by referencing `BuildingBlocks.Observability` (Phase 4, Day 15) — OpenTelemetry is wired **once**, in the shared library, not per service.
 - Traces propagate across service boundaries automatically via OpenTelemetry's context propagation over the same HTTP calls and RabbitMQ message headers that already carry the correlation ID — the two aren't separate mechanisms bolted together, they travel the same path.
-- Every service exposes liveness and readiness health-check endpoints (shared base class, same library) — liveness answers "is the process alive," readiness answers "can this pod actually serve traffic right now" (e.g. its DB connection is up), and only readiness gates whether the Kubernetes Service routes traffic to that pod.
+- Every service exposes liveness and readiness health-check endpoints (shared base class, same library) — liveness answers "is the process alive," readiness answers "can this container actually serve traffic right now" (e.g. its DB connection is up), and only readiness gates the Compose health check that dependents wait on.
 
 ## Dashboards
 

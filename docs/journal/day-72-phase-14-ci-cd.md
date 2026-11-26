@@ -1,4 +1,4 @@
-## [Date] — Phase 14: Prod deploy job with manual approval gate, rollback rehearsal, ADR-0014
+## [Date] — Phase 14: Image release job with manual approval gate, rollback rehearsal, ADR-0014
 
 **Time spent:**
 **Status:**

@@ -1,6 +1,6 @@
 # Enterprise Payment Platform
 
-A solo capstone project simulating a production-grade fintech platform: .NET 8 microservices, an Angular frontend, Kubernetes, and full observability/security/CI-CD, built incrementally across 19 phases per [`Enterprise_Payment_Platform_Tutorial.md`](Enterprise_Payment_Platform_Tutorial.md).
+A solo capstone project simulating a production-grade fintech platform: .NET 8 microservices, an Angular frontend, Docker Compose, and full observability/security/CI-CD, built incrementally across 19 phases per [`Enterprise_Payment_Platform_Tutorial.md`](Enterprise_Payment_Platform_Tutorial.md).
 
 **This is a simulation.** No real payment data is processed and this repository is not PCI-DSS scoped — see [`docs/Security-Model.md`](docs/Security-Model.md) §5 for what that means concretely.
 
@@ -15,14 +15,16 @@ Project process (how work is scoped and reviewed session to session) lives in [`
 ```text
 enterprise-payment-platform/
 ├── docs/                          # architecture & planning docs (Phase 1)
-├── scripts/                       # local infra bootstrap/teardown (Phase 3)
+├── docker-compose.yml             # local infrastructure and full stack (Phases 3, 12)
+├── infra/                         # postgres init, prometheus config + alert rules
+├── scripts/                       # helper scripts, e.g. smoke test (Phase 12)
 ├── src/
 │   ├── BuildingBlocks/            # shared .NET libraries (Phase 4)
 │   ├── Services/                  # Identity, Wallet, Payment, Notification, Audit
 │   │   └── <Service>/             # Api / Application / Domain / Infrastructure / Tests
 │   ├── Gateway/Gateway.Api/       # YARP-based BFF
 │   └── Frontend/payment-platform-ui/  # Angular app
-├── deploy/                        # k8s manifests (Phase 12) and Helm charts (Phase 13)
+├── deploy/                        # compose overrides (Phase 12)
 ├── .github/workflows/             # CI/CD (Phase 14)
 ├── PaymentPlatform.sln
 └── README.md
@@ -46,7 +48,7 @@ Full ownership and event contracts: [`docs/Microservice-Responsibilities.md`](do
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download) (pinned via [`global.json`](global.json) — this repo targets 8.0.x even if a later SDK is also installed)
 - [Node.js](https://nodejs.org/) + npm (for the Angular frontend)
-- Docker, Kind, kubectl, Helm (from Phase 3 onward — local Kubernetes infrastructure)
+- Docker with Compose v2 (from Phase 3 onward — local infrastructure via `docker compose up -d`)
 
 ## Building
 

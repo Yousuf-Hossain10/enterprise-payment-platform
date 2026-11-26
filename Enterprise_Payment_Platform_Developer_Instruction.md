@@ -4,8 +4,8 @@
 >
 > Build a production-quality cloud-native payment platform from scratch.
 > This project is intended to simulate how a modern fintech organization
-> develops, deploys, monitors, secures, and operates microservices on
-> Kubernetes.
+> develops, deploys, monitors, secures, and operates microservices
+> (run locally with Docker Compose).
 >
 > **The objective is not to finish quickly.**
 >
@@ -41,7 +41,7 @@ This repository is intended to teach and demonstrate:
 -   Enterprise software architecture
 -   Clean code
 -   Cloud Native Development
--   Kubernetes
+-   Containers and Docker Compose
 -   DevOps
 -   Platform Engineering
 -   Observability
@@ -119,30 +119,20 @@ Create the repository structure as a professional monorepo.
 
 Automate installation of:
 
--   Docker
--   Kind
--   NGINX Ingress
+-   Docker (Compose)
 -   RabbitMQ
 -   Redis
 -   PostgreSQL
--   Metrics Server
 -   Prometheus
 -   Grafana
 -   Loki
--   Namespaces
--   Storage Classes
--   Secrets
+-   Named volumes
+-   Secrets (env files)
 
-Everything should be provisioned through:
-
-``` text
-./scripts/bootstrap.ps1
-```
-
-or
+Everything should be provisioned through a single command:
 
 ``` text
-./scripts/bootstrap.sh
+docker compose up -d
 ```
 
 ------------------------------------------------------------------------
@@ -159,8 +149,8 @@ Implement sequentially:
 6.  Audit Service.
 7.  Angular Frontend.
 8.  Docker packaging.
-9.  Kubernetes manifests.
-10. Helm charts.
+9.  Compose full stack.
+10. *(removed)*
 11. GitHub Actions enterprise CI/CD.
 12. Observability stack.
 13. Security hardening.
@@ -178,8 +168,7 @@ Every Pull Request must satisfy:
 -   Unit tests passing
 -   Integration tests passing
 -   Docker build succeeds
--   Kubernetes manifests validate
--   Helm lint passes
+-   Compose configuration validates
 -   Documentation updated
 -   No compiler warnings
 
@@ -214,8 +203,7 @@ Before any feature is complete:
 -   Structured logging enabled
 -   Metrics and traces exposed
 -   Docker image builds
--   Helm deploys successfully
--   Kubernetes rollout succeeds
+-   Compose stack starts healthy
 -   Smoke tests pass
 -   No secrets committed
 -   Environment-specific configuration
@@ -225,10 +213,9 @@ Before any feature is complete:
 
 # Final Goal
 
-The repository should allow a developer to clone it, execute a single
-bootstrap script, and obtain:
+The repository should allow a developer to clone it, run a single
+`docker compose up`, and obtain:
 
--   Local Kind Kubernetes cluster
 -   Infrastructure services
 -   Production-style .NET 8 microservices
 -   Angular frontend
@@ -245,5 +232,5 @@ bootstrap script, and obtain:
 5.  Build for long-term maintainability.
 
 The final deliverable should be a production-inspired reference
-implementation demonstrating modern software engineering, Kubernetes,
-cloud-native architecture, and DevOps best practices.
+implementation demonstrating modern software engineering,
+containerized architecture, and DevOps best practices.

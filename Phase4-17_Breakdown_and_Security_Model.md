@@ -94,23 +94,19 @@ This addendum splits the compressed "PHASES 4–17" section into individually sc
 
 ---
 
-## PHASE 12 — Kubernetes Manifests
+## PHASE 12 — Compose Full Stack
 
-**Goal:** Declarative, least-privilege deployment definitions.
+**Goal:** The entire platform runs from one `docker compose up`, with network boundaries mirroring the trust boundaries.
 
-**Deliverables:** Deployments, Services, Ingress, ConfigMaps, Secrets (via sealed-secrets or external-secrets rather than raw K8s Secrets), HorizontalPodAutoscaler, PodDisruptionBudget, resource requests/limits, NetworkPolicies restricting service-to-service traffic.
+**Deliverables:** a Compose service per deployable (built from the Phase 11 Dockerfiles) with health checks and `service_healthy` dependencies, configuration and secrets via a gitignored `.env` plus a committed `.env.example`, restart policies and resource limits, three isolated networks (`edge` / `backend` / `data`) restricting service-to-service and service-to-database traffic, and a full-stack smoke test.
 
-**Definition of Done:** manifests pass `kubeconform`; apply cleanly to the Kind cluster from Phase 3.
+**Definition of Done:** `docker compose up` brings every service healthy from a clean checkout; no secrets are committed; a disallowed container-to-container call is attempted and fails; the smoke test passes.
 
 ---
 
-## PHASE 13 — Helm Charts
+## PHASE 13 — *(removed)*
 
-**Goal:** Repeatable, environment-aware packaging of the manifests from Phase 12.
-
-**Deliverables:** umbrella chart with per-service subcharts, `values.yaml` per environment (dev/staging/prod), golden-file tests via `helm template`.
-
-**Definition of Done:** `helm lint` reports zero errors; chart-testing (`ct`) passes.
+Originally Helm charts. Removed with Kubernetes (2026-11-27); the phase number is kept so later phase numbers stay stable.
 
 ---
 
@@ -118,7 +114,7 @@ This addendum splits the compressed "PHASES 4–17" section into individually sc
 
 **Goal:** Automated build/test/scan/deploy pipeline matching the PR checklist already defined in the main document.
 
-**Deliverables:** build/test/lint/scan stages, container build+push, Helm-based deploy stage with a manual approval gate before any "prod" environment, self-hosted runner setup documented, branch protection rules documented.
+**Deliverables:** build/test/lint/scan stages, container build+push, image release stage (versioned push to a registry) behind a manual approval gate, self-hosted runner setup documented, branch protection rules documented.
 
 **Definition of Done:** pipeline runs green end-to-end on a sample PR; a documented rollback procedure exists and has been exercised once.
 
@@ -138,7 +134,7 @@ This addendum splits the compressed "PHASES 4–17" section into individually sc
 
 **Goal:** Close the gaps a "production-inspired" label implies.
 
-**Deliverables:** lightweight STRIDE threat model per service, dependency scanning (Dependabot or Snyk) in CI, secrets scanning in CI, rate limiting at the gateway, optional mTLS between services (service mesh is a reasonable stretch goal, not a requirement), a self-run OWASP ZAP baseline scan.
+**Deliverables:** lightweight STRIDE threat model per service, dependency scanning (Dependabot or Snyk) in CI, secrets scanning in CI, rate limiting at the gateway, a documented decision that service-to-service mTLS is out of scope (Compose network isolation instead), a self-run OWASP ZAP baseline scan.
 
 **Definition of Done:** ZAP baseline report has no unresolved high-severity findings.
 
@@ -148,7 +144,7 @@ This addendum splits the compressed "PHASES 4–17" section into individually sc
 
 **Goal:** Close the loop — prove the system behaves under load and failure, and leave it operable by someone other than the original author.
 
-**Deliverables:** documented test pyramid (unit/integration/contract/e2e ratios), load testing (k6) against the payment endpoint, a chaos test (kill a pod, verify recovery), refreshed architecture docs, operational runbooks (on-call, incident response, backup/restore).
+**Deliverables:** documented test pyramid (unit/integration/contract/e2e ratios), load testing (k6) against the payment endpoint, a chaos test (kill a container, verify recovery), refreshed architecture docs, operational runbooks (on-call, incident response, backup/restore).
 
 **Definition of Done:** load test meets an agreed SLA (e.g., p95 < 300ms at a stated RPS); a runbook has been dry-run at least once.
 
@@ -165,10 +161,10 @@ Authentication flow (OIDC/OAuth2 grant types used), role/claims model, service-t
 Access token TTL, refresh token rotation and revocation strategy, signing key rotation policy (and where keys live — not in appsettings.json).
 
 **3. Secrets Management**
-What goes in K8s Secrets vs. an external store (Vault / external-secrets), how CI/CD accesses secrets without printing them to logs, secret rotation cadence.
+What goes in local `.env` files vs. an external store (Vault / a cloud secrets manager), how CI/CD accesses secrets without printing them to logs, secret rotation cadence.
 
 **4. Network Security**
-NetworkPolicies restricting which services can talk to which, ingress TLS termination, whether internal traffic is plaintext or mTLS.
+Compose network segmentation (`edge` / `backend` / `data`) restricting which services can talk to which, TLS termination at the gateway, whether internal traffic is plaintext or mTLS.
 
 **5. Data Protection**
 Encryption at rest for Postgres, PII field-level handling, what "payment data" is simulated vs. real (important to state explicitly since this is a simulation, not a real PCI-DSS-scoped system).

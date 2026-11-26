@@ -30,8 +30,8 @@ Treat these as part of the Definition of Done, not optional extras — an ADR wr
 10. [Phase 9 — Audit Service](#phase-9)
 11. [Phase 10 — Angular Frontend](#phase-10)
 12. [Phase 11 — Docker Packaging](#phase-11)
-13. [Phase 12 — Kubernetes Manifests](#phase-12)
-14. [Phase 13 — Helm Charts](#phase-13)
+13. [Phase 12 — Compose Full Stack](#phase-12)
+14. [Phase 13 — *(removed)*](#phase-13)
 15. [Phase 14 — GitHub Actions CI/CD](#phase-14)
 16. [Phase 15 — Observability Stack](#phase-15)
 17. [Phase 16 — Security Hardening](#phase-16)
@@ -50,13 +50,11 @@ Install and verify before starting Phase 1:
 | .NET 8 SDK | Backend services | `dotnet --version` |
 | Node.js 20+ / Angular CLI | Frontend | `ng version` |
 | Docker Desktop (or Docker Engine) | Containers | `docker version` |
-| kind | Local Kubernetes | `kind version` |
-| kubectl | Cluster control | `kubectl version --client` |
-| Helm 3 | Chart packaging | `helm version` |
+| Docker Compose v2 | Local infrastructure and full-stack runs | `docker compose version` |
 | Git | Version control | `git --version` |
 | k6 (later, Phase 17) | Load testing | `k6 version` |
 
-**Hardware note**: running Kind + Postgres + RabbitMQ + Redis + Prometheus + Grafana + Loki + 5 services + Angular concurrently is heavy. 16GB RAM minimum is recommended; on smaller machines, scale down replica counts and consider disabling Loki initially.
+**Hardware note**: running Postgres + RabbitMQ + Redis + Prometheus + Grafana + Loki + 5 services + Angular concurrently is heavy. 16GB RAM minimum is recommended; on smaller machines, consider disabling Loki initially.
 
 ---
 
@@ -76,7 +74,7 @@ Install and verify before starting Phase 1:
    - `Coding-Standards.md` — SOLID/Clean Architecture rules, naming conventions, the specific patterns mandated in the main instruction doc (Repository pattern, Options pattern, global exception middleware)
    - `Microservice-Responsibilities.md` — one section per service: owns which data, publishes which events, consumes which events
    - `API-Guidelines.md` — REST conventions, versioning scheme (e.g. `/api/v1/...`), error response shape (RFC 7807 Problem Details), idempotency-key requirements for financial endpoints
-   - `Deployment-Strategy.md` — environments (dev/staging/prod), how Helm values differ per environment, rollout strategy (rolling update vs blue/green)
+   - `Deployment-Strategy.md` — environments (dev/staging/prod), how Compose env files differ per environment, rollout strategy (recreate vs blue/green)
    - `Security-Model.md` — use the outline from the addendum (identity & access, token lifecycle, secrets management, network security, data protection, application security controls, threat modeling, security testing, incident response)
    - `Logging-Strategy.md` — structured logging format, correlation-ID propagation rules, what gets logged at each level
    - `Observability-Strategy.md` — the three pillars (metrics/logs/traces), which tool owns each, SLOs per service
@@ -137,7 +135,7 @@ Also produce sequence diagrams for: Login, Wallet Debit (standalone), Refund, JW
 
 **Component Diagram (per microservice)**: for each service, show Controller → Application layer (handlers/use cases) → Domain → Infrastructure (repository, outbox, message publisher). This is where you make Clean Architecture concrete rather than aspirational.
 
-**Deployment Diagram**: Kubernetes namespace layout, which pods talk to which via Services/Ingress, where NetworkPolicies restrict traffic.
+**Deployment Diagram**: the Compose service layout, which containers share which networks (edge / backend / data), and which ports are published to the host.
 
 ### Definition of Done
 
@@ -160,8 +158,7 @@ enterprise-payment-platform/
 │   ├── diagrams/
 │   └── *.md                      # Phase 1 documents
 ├── scripts/
-│   ├── bootstrap.sh
-│   └── bootstrap.ps1
+│   └── smoke-test.sh           # full-stack smoke test, Phase 12
 ├── src/
 │   ├── BuildingBlocks/
 │   │   ├── BuildingBlocks.Common/
@@ -184,8 +181,7 @@ enterprise-payment-platform/
 │   └── Frontend/
 │       └── payment-platform-ui/   # Angular app
 ├── deploy/
-│   ├── k8s/                    # raw manifests, Phase 12
-│   └── helm/                   # charts, Phase 13
+│   └── compose/                # per-environment compose overrides, Phase 12
 ├── .github/
 │   └── workflows/               # CI/CD, Phase 14
 ├── PaymentPlatform.sln
@@ -215,56 +211,52 @@ enterprise-payment-platform/
 
 ### Steps
 
-1. Write `scripts/bootstrap.sh` (and a `.ps1` equivalent) that:
-   - Creates a Kind cluster with a config exposing ports for Ingress
-   - Installs NGINX Ingress via Helm
-   - Installs RabbitMQ, Redis, and Postgres (via Helm charts or Bitnami charts) into a `platform` namespace
-   - Installs Metrics Server, Prometheus, Grafana, and Loki (kube-prometheus-stack + loki-stack Helm charts)
-   - Creates namespaces (`platform`, `monitoring`, `ingress-nginx`)
-   - Creates a StorageClass appropriate for Kind (`standard` with `rancher.io/local-path`)
-   - Generates initial Secrets (DB passwords, RabbitMQ credentials) — for local dev these can be plain K8s Secrets; note in `Security-Model.md` that production would use external-secrets/Vault instead
+1. Write a root `docker-compose.yml` that:
+   - Runs Postgres, with an init script (`infra/postgres-init/`) creating one database per service
+   - Runs RabbitMQ (management UI + Prometheus metrics endpoint) and Redis
+   - Runs Prometheus with scrape config and alert rules under `infra/prometheus/` (Grafana and Loki are added in Phase 15)
+   - Publishes each infra port on a distinct host port so services run from the IDE keep stable `appsettings.Development.json` values
+   - Defines health checks and named volumes for every stateful container
+   - Keeps credentials as local-dev-only plaintext; note in `Security-Model.md` that anything beyond a local simulation would use a secrets manager
 
-Example skeleton (`bootstrap.sh`):
+Example skeleton (`docker-compose.yml`):
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
+```yaml
+name: payment-platform
 
-CLUSTER_NAME="payment-platform"
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: payment_platform
+      POSTGRES_PASSWORD: local-dev-payment-platform
+    ports: ["34567:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payment_platform"]
 
-echo "==> Creating Kind cluster"
-kind create cluster --name "$CLUSTER_NAME" --config kind-config.yaml
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports: ["35672:5672", "35673:15672"]
 
-echo "==> Creating namespaces"
-kubectl create namespace platform --dry-run=client -o yaml | kubectl apply -f -
-kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "local-dev-redis"]
 
-echo "==> Installing NGINX Ingress"
-helm upgrade --install ingress-nginx ingress-nginx \
-  --repo https://kubernetes.github.io/ingress-nginx \
-  --namespace ingress-nginx --create-namespace
-
-echo "==> Installing infra: Postgres, RabbitMQ, Redis"
-helm upgrade --install postgres bitnami/postgresql -n platform -f infra/postgres-values.yaml
-helm upgrade --install rabbitmq bitnami/rabbitmq -n platform -f infra/rabbitmq-values.yaml
-helm upgrade --install redis bitnami/redis -n platform -f infra/redis-values.yaml
-
-echo "==> Installing observability stack"
-helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring --create-namespace
-helm upgrade --install loki grafana/loki-stack -n monitoring
-
-echo "==> Bootstrap complete"
+volumes:
+  postgres-data:
 ```
 
-2. Document required environment variables / secrets in `docs/Deployment-Strategy.md`.
-3. Add a `scripts/teardown.sh` counterpart (`kind delete cluster --name payment-platform`) — you'll use it often.
+2. Document required environment variables, ports and credentials in `docs/Deployment-Strategy.md`.
+3. Document the daily workflow: `docker compose up -d` to start, `docker compose down` to stop (data kept), `docker compose down -v` to wipe all data.
 
 ### Definition of Done
 
-- [ ] `./scripts/bootstrap.sh` runs clean on a fresh machine
-- [ ] `kubectl get pods -A` shows all infra pods Running
-- [ ] Grafana and RabbitMQ management UI are reachable via port-forward or Ingress
-- [ ] Teardown script cleanly removes the cluster
+- [ ] `docker compose up -d` runs clean on a fresh machine and every container reports healthy
+- [ ] Each service database exists, and the RabbitMQ management UI and Prometheus are reachable on their host ports
+- [ ] `docker compose down -v` cleanly removes all containers and data
 
 ---
 
@@ -708,122 +700,67 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 1. Add a `Trivy` scan step for every image (locally: `trivy image wallet-service:local`).
 2. Set an image size budget per service (e.g. < 150MB for .NET alpine images) and track it — size creep is a slow leak.
-3. Tag images with git SHA, not just `latest`, so Helm can pin exact versions.
+3. Tag images with git SHA, not just `latest`, so a release can pin and roll back to exact versions.
 
 ### Definition of Done
 
 - [ ] Every service has a working multi-stage Dockerfile, runs as non-root
 - [ ] Trivy reports zero unresolved critical CVEs
-- [ ] Images tagged with commit SHA and pushed to a registry (local registry is fine for Kind)
+- [ ] Images tagged with commit SHA and pushed to a registry (GHCR, or a local registry for a purely local run)
 
 ---
 
 <a id="phase-12"></a>
-## Phase 12 — Kubernetes Manifests
+## Phase 12 — Compose Full Stack
 
-**Goal**: declarative, least-privilege deployment definitions for everything built so far.
+**Goal**: the whole platform — every service, the gateway and the frontend — runs from a single `docker compose up`, with network boundaries that mirror the trust boundaries in `Security-Model.md`.
 
-### Example Deployment + Service (Wallet)
+### Example Service Definition
 
 ```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: wallet-service
-  namespace: platform
-spec:
-  replicas: 2
-  selector:
-    matchLabels: { app: wallet-service }
-  template:
-    metadata:
-      labels: { app: wallet-service }
-    spec:
-      containers:
-        - name: wallet-service
-          image: registry.local/wallet-service:GIT_SHA
-          ports: [{ containerPort: 8080 }]
-          resources:
-            requests: { cpu: "100m", memory: "128Mi" }
-            limits: { cpu: "500m", memory: "256Mi" }
-          readinessProbe:
-            httpGet: { path: /health/ready, port: 8080 }
-            initialDelaySeconds: 5
-          livenessProbe:
-            httpGet: { path: /health/live, port: 8080 }
-            initialDelaySeconds: 10
-          envFrom:
-            - secretRef: { name: wallet-service-secrets }
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: wallet-service
-  namespace: platform
-spec:
-  selector: { app: wallet-service }
-  ports: [{ port: 80, targetPort: 8080 }]
+services:
+  wallet-service:
+    build: { context: ., dockerfile: src/Services/Wallet/Dockerfile }
+    environment:
+      ConnectionStrings__WalletDb: Host=postgres;Database=wallet;Username=${DB_USER};Password=${DB_PASSWORD}
+      RabbitMq__HostName: rabbitmq
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [backend, data]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health/ready"]
 ```
 
-### Also Add
+### Steps
 
-- **HorizontalPodAutoscaler** per service (CPU-based to start; add custom-metric scaling later if needed)
-- **PodDisruptionBudget** (`minAvailable: 1`) so voluntary disruptions don't take a service fully offline
-- **NetworkPolicy** restricting, e.g., only the Gateway and Payment service may reach Wallet — Notification and Audit should not be able to call Wallet directly
-- **Secrets** via `sealed-secrets` or `external-secrets` rather than committing raw K8s Secret YAML to git, even for a local simulation — build the habit now
+1. One Compose service per deployable, built from the Phase 11 Dockerfiles, with health checks and `depends_on: condition: service_healthy` so start-up order is real, not hoped-for.
+2. Configuration via a gitignored `.env` plus a committed `.env.example`; **no secrets in the compose file itself.**
+3. Restart policies and memory/CPU limits per service so one runaway container can't starve the rest.
+4. Three networks: `edge` (gateway and frontend only are published to the host), `backend` (services) and `data` (Postgres, RabbitMQ, Redis). Only the services that own a database join `data` — Notification and Audit must not be able to reach Wallet's database or call Wallet directly.
+5. A full-stack smoke test script: bring the stack up, register, fund, pay, assert the notification was recorded.
 
 ### Definition of Done
 
-- [ ] `kubeconform` passes against all manifests
-- [ ] Manifests apply cleanly to the Kind cluster from Phase 3
-- [ ] NetworkPolicy verified by attempting (and failing) a disallowed service-to-service call
+- [ ] `docker compose up` from a clean checkout (after copying `.env.example` to `.env`) brings up every service healthy
+- [ ] No secret values are committed
+- [ ] Network isolation verified by attempting (and failing) a disallowed container-to-container call
+- [ ] Smoke test passes end to end
 
 ---
 
 <a id="phase-13"></a>
-## Phase 13 — Helm Charts
+## Phase 13 — *(removed)*
 
-**Goal**: package Phase 12's manifests so they're parameterized per environment instead of hand-edited.
-
-### Structure
-
-```text
-deploy/helm/
-├── payment-platform/            # umbrella chart
-│   ├── Chart.yaml
-│   ├── values.yaml
-│   ├── values-dev.yaml
-│   ├── values-staging.yaml
-│   ├── values-prod.yaml
-│   └── charts/
-│       ├── wallet-service/
-│       ├── payment-service/
-│       ├── identity-service/
-│       ├── notification-service/
-│       ├── audit-service/
-│       └── gateway/
-```
-
-Each subchart templates the Deployment/Service/HPA/PDB from Phase 12, parameterizing image tag, replica count, and resource limits via `values.yaml`. The umbrella chart's `values-dev.yaml` might set `replicas: 1` and relaxed resource limits; `values-prod.yaml` sets `replicas: 3` and stricter limits plus `podAntiAffinity`.
-
-### Steps
-
-1. `helm create wallet-service` as a starting scaffold, then strip the boilerplate you don't need.
-2. Parameterize image repository + tag so CI can inject the exact git-SHA-tagged image built in Phase 11.
-3. Add golden-file tests: `helm template` output committed to a `tests/golden/` folder, diffed in CI so unintended chart drift is caught.
-
-### Definition of Done
-
-- [ ] `helm lint` passes with zero errors across all charts
-- [ ] `helm template` renders valid manifests for dev/staging/prod value files
-- [ ] `ct lint` (chart-testing) passes in CI
+This phase was Helm charts. It was removed along with Kubernetes: Compose files are already parameterized through env files, so there is nothing further to package. The phase number is kept so later phase numbers and cross-references stay stable.
 
 ---
 
 <a id="phase-14"></a>
 ## Phase 14 — GitHub Actions CI/CD
 
-**Goal**: automate the PR checklist already defined in the main instruction doc (unit tests, integration tests, Docker build, K8s manifest validation, Helm lint, docs updated, no compiler warnings).
+**Goal**: automate the PR checklist already defined in the main instruction doc (unit tests, integration tests, Docker build, Compose validation, docs updated, no compiler warnings).
 
 ### Example Workflow Skeleton
 
@@ -865,34 +802,40 @@ jobs:
       - uses: aquasecurity/trivy-action@master
         with: { image-ref: 'wallet-service:${{ github.sha }}', severity: 'CRITICAL,HIGH', exit-code: '1' }
 
-  helm-validate:
+  compose-validate:
+    needs: [docker-scan]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
-      - run: helm lint deploy/helm/payment-platform
-      - run: helm template deploy/helm/payment-platform | kubeconform -strict
+      - run: cp .env.example .env
+      - run: docker compose config --quiet
+      - run: docker compose up -d --wait   # waits for every health check
+      - run: ./scripts/smoke-test.sh
+      - if: always()
+        run: docker compose down -v
 
-  deploy-prod:
-    needs: [build-test, frontend, docker-scan, helm-validate]
+  release:
+    needs: [build-test, frontend, docker-scan, compose-validate]
     if: github.ref == 'refs/heads/main'
     environment: production   # requires manual approval via GitHub Environments
     runs-on: [self-hosted, payment-platform]
     steps:
-      - run: helm upgrade --install payment-platform deploy/helm/payment-platform -f values-prod.yaml
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.yml -f deploy/compose/prod.yml build
+      - run: docker compose -f docker-compose.yml -f deploy/compose/prod.yml push   # versioned by git SHA
 ```
 
 ### Steps
 
 1. Set up the self-hosted runner only once Phases 4–13 exist to actually build/test — don't provision it speculatively.
 2. Configure branch protection on `main`: require the CI workflow to pass, require at least one review (even self-review checklist for a solo project), block force-push.
-3. Use GitHub Environments with required reviewers for the `production` deploy job — this is your "manual approval gate."
-4. Document the rollback procedure (`helm rollback payment-platform <revision>`) and rehearse it once.
+3. Use GitHub Environments with required reviewers for the `release` job — this is your "manual approval gate."
+4. Document the rollback procedure (redeploy the previous git-SHA image tag) and rehearse it once.
 
 ### Definition of Done
 
 - [ ] A sample PR runs the full pipeline green end-to-end
-- [ ] Prod deploy requires manual approval and is separate from the PR pipeline
+- [ ] The release job requires manual approval and is separate from the PR pipeline
 - [ ] Rollback has been executed at least once against a real (if trivial) bad deploy
 
 ---
@@ -911,20 +854,20 @@ Each service already exports Prometheus metrics via `BuildingBlocks.Observabilit
 Every log line already carries a correlation ID (Phase 4 middleware). In Grafana Explore, a LogQL query like:
 
 ```logql
-{namespace="platform"} | json | correlation_id="abc-123"
+{compose_project="payment-platform"} | json | correlation_id="abc-123"
 ```
 
 ...should return every log line across all five services for a single request. If it doesn't, the correlation-ID propagation from Phase 4 has a gap — fix it here, don't defer it.
 
 ### Traces (OpenTelemetry → Tempo or Jaeger)
 
-This was missing from the original plan despite the plan requiring multi-service sequence diagrams — add it now. Deploy Tempo (or Jaeger) via Helm, point the OTLP exporter configured in Phase 4 at it.
+This was missing from the original plan despite the plan requiring multi-service sequence diagrams — add it now. Add Tempo (or Jaeger) to the Compose stack, point the OTLP exporter configured in Phase 4 at it.
 
 ```yaml
-# appsettings values injected via Helm
+# appsettings values injected via Compose environment variables
 OpenTelemetry:
   Otlp:
-    Endpoint: http://tempo.monitoring.svc.cluster.local:4317
+    Endpoint: http://tempo:4317
 ```
 
 **Verification**: trigger a full payment flow from the Angular app, then find the trace in Tempo/Jaeger and confirm you see spans for Gateway → Payment → Wallet → (async) → Notification, all under one trace ID. This single trace is the best proof that Phases 4–9's plumbing actually works together.
@@ -965,7 +908,7 @@ builder.Services.AddRateLimiter(options =>
 });
 ```
 
-5. **mTLS between services** — optional stretch goal via a service mesh (Linkerd is lighter-weight than Istio for a project this size). Don't block on this; NetworkPolicies from Phase 12 already provide meaningful isolation without it.
+5. **mTLS between services** — out of scope for a Compose-based project; the isolated `edge` / `backend` / `data` networks from Phase 12 already provide meaningful isolation. Note it in `Security-Model.md` as a known gap.
 6. **OWASP ZAP baseline scan**: run against the Gateway's exposed endpoints (`docker run zaproxy/zap-stable zap-baseline.py -t http://gateway.local`), triage findings, fix or explicitly accept-and-document each one.
 
 ### Definition of Done
@@ -1008,7 +951,7 @@ Set an explicit SLA target (e.g. p95 < 300ms at 50 concurrent users) and treat a
 
 ### Chaos Testing
 
-Manually (or via a tool like `chaos-mesh` if you want to invest further) kill a Wallet pod mid-load-test and confirm: the HPA/ReplicaSet replaces it, in-flight requests either retry successfully or fail gracefully (no stuck `Authorized` payments — this is Phase 7's fault-injection test, now under real load).
+Manually (`docker kill` on the Wallet container) kill Wallet mid-load-test and confirm: the restart policy brings it back, in-flight requests either retry successfully or fail gracefully (no stuck `Authorized` payments — this is Phase 7's fault-injection test, now under real load).
 
 ### Documentation Close-Out
 
@@ -1021,7 +964,7 @@ Refresh every Phase 1 document to match what was actually built (architecture do
 ### Definition of Done
 
 - [ ] Load test meets the agreed SLA
-- [ ] Chaos test confirms no stuck payments under pod failure + load
+- [ ] Chaos test confirms no stuck payments under container failure + load
 - [ ] All Phase 1 docs updated to reflect final implementation
 - [ ] Runbooks exist and have each been dry-run once end-to-end
 

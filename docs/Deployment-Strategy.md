@@ -1,33 +1,32 @@
 # Deployment Strategy
 
-> **Superseded for local development (2026-11-27):** local infrastructure now runs
-> on Docker Compose (`docker-compose.yml` at the repo root — Postgres, RabbitMQ,
-> Redis, Prometheus) rather than Docker Desktop Kubernetes, to remove the
-> cluster-reset/bootstrap overhead for a solo project. The section below is kept
-> as history; the Kubernetes deployment targets for later phases are to be
-> revisited before they are reached.
+## Local Infrastructure: Docker Compose
 
-## Local Cluster: Docker Desktop Kubernetes, Not Kind
+Local infrastructure and (from Phase 12) the full platform run on **Docker Compose** — `docker-compose.yml` at the repository root. Kubernetes (kind, Docker Desktop Kubernetes, Helm, Ingress, NetworkPolicies) was originally planned and partly built, then dropped from the whole project on 2026-11-27 as disproportionate for a solo project: a local cluster added setup time, fragility (clusters resetting on Docker restarts) and a large surface to learn that wasn't the point of the capstone. See ADR-0020.
 
-The tutorial specifies a standalone `kind` cluster for local development. This project deviates: local development runs against **Docker Desktop's built-in Kubernetes** (`kubectl` context `docker-desktop`) instead.
+Daily workflow:
 
-**Why:** the `kind` CLI's binary distribution is served from `github.com`, which is unreachable from the sandboxed environment this project is built in — `kind` couldn't be installed there, while Docker Desktop's Kubernetes toggle (which itself runs `kindest/node` images under the hood) was already available and required no additional download. Functionally the two are close to interchangeable for this project's purposes — both are a real, local Kubernetes control plane — so this is a tooling substitution, not a design change: namespace layout, manifests, Helm charts, and NetworkPolicies are all written against plain Kubernetes APIs and are portable to a real `kind` cluster (or any other cluster) without modification if the tooling constraint is later lifted.
+```bash
+docker compose up -d        # start Postgres, RabbitMQ, Redis, Prometheus
+docker compose ps           # check health
+docker compose down         # stop; data is kept in named volumes
+docker compose down -v      # stop and wipe all data (fresh start)
+```
 
-`scripts/bootstrap.sh`/`.ps1` verify the `docker-desktop` context is reachable (overridable via `$KUBE_CONTEXT`/`KUBE_CONTEXT` env var) rather than creating a cluster via `kind create cluster`. There is accordingly no `kind-config.yaml` in this repo.
+Application services run from the IDE or `dotnet run` against the published host ports until Phase 12 containerizes them into the same Compose file.
 
-**Node count and resources:** Docker Desktop's Kubernetes defaults to a multi-node topology (1 control-plane + 5 workers) on this version, which is unnecessary overhead for a solo local capstone — none of this project's Definition of Done checks (NetworkPolicy enforcement, HPA scaling, the Phase 17 chaos test) require multiple physical nodes to validate. The cluster is configured for **1 node**, with Docker Desktop given **7GiB memory / 6 CPUs**, via Docker Desktop's Settings → Resources and Settings → Kubernetes (not something this repo's scripts control — it's host-machine configuration, same category as having Docker installed at all). At the default multi-node topology, this host's available RAM was insufficient to keep the full Postgres/RabbitMQ/Redis/Ingress/observability stack stable (sustained `MemoryPressure`, multi-minute API latency); single-node resolved it.
+| Component | Host port | Notes |
+|---|---|---|
+| Postgres | `34567` | user `payment_platform`; databases `identity`, `wallet`, `payment`, `notification` created by `infra/postgres-init/01-create-databases.sh` on first start of an empty volume (Audit's database is added when Phase 9 is reached) |
+| RabbitMQ AMQP | `35672` | user `payment_platform` |
+| RabbitMQ management UI | `35673` | http://localhost:35673 |
+| RabbitMQ Prometheus metrics | `35692` | per-queue metrics served on `/metrics/detailed` |
+| Redis | `36379` | password auth |
+| Prometheus | `39090` | scrapes RabbitMQ; evaluates `infra/prometheus/alerts/*.yml` (dead-letter-queue alert) |
 
-## Local Infra Images: `bitnamilegacy`, Not `bitnami`, for RabbitMQ
+Host ports are deliberately in the `3xxxx` range to avoid colliding with other software on a developer machine. They match each service's `appsettings.Development.json`, so nothing needs reconfiguring when the stack is recreated.
 
-As of this writing, `docker.io/bitnami/rabbitmq` has **zero published tags** — Broadcom's August 2025 restructuring of the Bitnami catalog moved free-tier images off the `bitnami/*` namespace, in RabbitMQ's case leaving nothing behind at all (Postgres and Redis's `bitnami/*` repos still serve a `latest` tag, so their charts install unmodified). The frozen historical images now live under `bitnamilegacy/*`.
-
-`infra/rabbitmq-values.yaml` overrides `image.repository` to `bitnamilegacy/rabbitmq` at the exact tag the chart expects (`4.1.3-debian-12-r1`), plus `global.security.allowInsecureImages: true`, which the chart requires to deploy an image outside its known-good list (documented upstream workaround, [bitnami/charts#30850](https://github.com/bitnami/charts/issues/30850)). This is a pinned, verified-working workaround for a registry-availability problem, not an endorsement of the `bitnamilegacy` namespace as a long-term source — if this chart's default image is restored to a working state upstream, this override should be removed.
-
-## Grafana + Loki: Only One Default Datasource
-
-`grafana/loki-stack`'s chart defaults `loki.isDefault: true` — it provisions a Loki datasource ConfigMap for Grafana's sidecar-based datasource discovery, and marks it default. Since Grafana itself comes from `kube-prometheus-stack` (installed into the same `monitoring` namespace) and *that* chart already marks its own Prometheus datasource as default, Grafana's sidecar picks up both ConfigMaps and refuses to start: `"Only one datasource per organization can be marked as default"`.
-
-`infra/loki-values.yaml` overrides `loki.isDefault: false` — Prometheus remains the default datasource, Loki is registered as a secondary one. Install order matters here in principle (`kube-prometheus-stack` before `loki`, so Grafana exists for the sidecar to attach to), and `scripts/bootstrap.sh`/`.ps1` install them in that order.
+Grafana and Loki join the Compose stack in Phase 15 (observability).
 
 ## `BuildingBlocks.Observability` + EF Core Npgsql: Pin `Npgsql.OpenTelemetry` to 8.x
 
@@ -37,66 +36,52 @@ Any service that references both `BuildingBlocks.Observability` (for `AddNpgsql(
 
 ## Environments
 
-Three logical environments, all runnable against the same local Docker Desktop Kubernetes cluster during development (Phase 3) and later distinguished purely by Helm values (Phase 13) rather than different infrastructure code:
+There is one real environment: a developer machine running Docker Compose. `dev`, `staging` and `prod` are **configuration variants of the same Compose file**, not separate infrastructure — stated explicitly so the distinction isn't mistaken for a claim of real multi-environment hosting.
 
-| Environment | Purpose | Replicas | Resource limits | Namespace |
-|---|---|---|---|---|
-| **dev** | Local iteration, the default for this whole project since there's no real cloud target | 1 per service | Relaxed | `platform` |
-| **staging** | A dress rehearsal config — same manifests, prod-like replica counts and limits, still deployable to the local cluster or a throwaway cloud cluster if one is ever stood up | 2 per service | Prod-like | `platform-staging` |
-| **prod** | The "as if this were real" target — stricter limits, `podAntiAffinity`, manual approval gate in CI (Phase 14) | 3 per service | Strict | `platform-prod` |
+| Environment | Purpose | How it differs |
+|---|---|---|
+| **dev** | Local iteration; the default for the whole project | Relaxed resource limits, `Debug` logging, infra ports published to the host |
+| **staging** | A dress rehearsal of the production configuration | Production-like resource limits, `Information` logging |
+| **prod** | The "as if this were real" configuration, built and pushed by the CI release job behind a manual approval gate (Phase 14) | Strict resource limits, restart policies, only the gateway published, images pinned to a git SHA |
 
-Since this is a solo capstone with one physical cluster, staging and prod are primarily exercised as **configuration variants** — proving the Helm values-per-environment story works (Phase 13's Definition of Done) — rather than genuinely separate infrastructure. This is stated explicitly so the distinction isn't mistaken for a claim of real multi-environment infrastructure.
-
-## How Helm Values Differ Per Environment
-
-Introduced in Phase 13; the shape is fixed here so later phases build toward it:
-
-- `values.yaml` — shared defaults (image repository, common labels, probe paths).
-- `values-dev.yaml` — `replicaCount: 1`, minimal CPU/memory requests, `NodePort`/port-forward friendly service types, verbose logging (`Debug` level).
-- `values-staging.yaml` — `replicaCount: 2`, resource requests/limits matching prod's shape but at lower absolute values, `Information` logging.
-- `values-prod.yaml` — `replicaCount: 3`, `podAntiAffinity` so replicas spread across nodes, stricter resource limits, `PodDisruptionBudget` minimums enforced, `Information` logging with sampling on verbose traces.
-
-Only image tag, replica count, resource limits, and log verbosity vary per environment — the manifest *shape* (which objects exist) does not, so a bug caught in dev is testing the same topology prod runs.
+Introduced in Phase 12 as Compose override files (`deploy/compose/staging.yml`, `deploy/compose/prod.yml`) layered over the base file (`docker compose -f docker-compose.yml -f deploy/compose/prod.yml up`). Only image tag, resource limits and log verbosity vary — the set of services and networks does not, so a bug caught in dev is exercising the same topology prod runs.
 
 ## Rollout Strategy
 
-- **Rolling update** is the default strategy for every service's Deployment (`RollingUpdate` with `maxUnavailable: 0`, `maxSurge: 1`), enforced by the `PodDisruptionBudget` added in Phase 12 (Day 60). This is the right default for a set of stateless services behind a Service/Ingress with no session affinity requirement.
-- **Blue/green is not used** for this platform — the added infrastructure cost (running two full environments simultaneously) isn't justified at this scale, and rolling updates combined with health-checked readiness probes give equivalent safety for a single-cluster deployment. This is a deliberate simplification, not an oversight; it's noted here so it's a documented decision rather than a silent gap when Phase 17 refreshes this doc.
-- Database migrations (EF Core) run as a pre-deploy step (a Kubernetes `Job` or CI pipeline step, finalized in Phase 14), never inside application startup — a pod that crash-loops on startup shouldn't be able to leave a migration half-applied.
-- Every rollout depends on the readiness probes wired in Phase 4 (`BuildingBlocks.Observability`'s health-check base) — a pod isn't considered "up" for traffic routing purposes until its readiness endpoint reports healthy, including a real check against its database connection.
+- **Recreate / rolling restart per service** (`docker compose up -d <service>`) is the deployment mechanism. With a single host there is no zero-downtime guarantee, and none is claimed.
+- **Blue/green is not used** — running two full copies of the stack isn't justified at this scale. This is a deliberate simplification, noted here so it's a documented decision rather than a silent gap when Phase 17 refreshes this doc.
+- Database migrations (EF Core) run as an explicit step (a one-shot Compose service or CI step, finalized in Phase 14), never inside application startup — a service that crash-loops on startup shouldn't be able to leave a migration half-applied.
+- Start-up ordering relies on health checks and `depends_on: condition: service_healthy`; each service's readiness endpoint (Phase 4, `BuildingBlocks.Observability`'s health-check base) includes a real check against its database connection.
 
 ## Required Environment Variables & Secrets
 
-Populated now that `scripts/bootstrap.sh`/`.ps1` actually provision Postgres, RabbitMQ, and Redis (Phase 3, Days 8–10). Everything below is local-dev-only plaintext, per `Security-Model.md` §3 — none of it is meant to survive past a throwaway local cluster.
+Everything below is local-dev-only plaintext, per `Security-Model.md` §3 — none of it is meant to survive past a throwaway local stack. From Phase 12 these move into a gitignored `.env` file with a committed `.env.example`.
 
-### Postgres (`platform` namespace)
+### Postgres
 
-- **Host/port (in-cluster):** `postgres-postgresql.platform.svc.cluster.local:5432`
-- **Admin user:** `postgres` (set in `infra/postgres-values.yaml`)
-- **App user:** `payment_platform`, owner of every per-service database
-- **Credentials:** K8s Secret `postgres-postgresql` in `platform` — keys `password` (app user) and `postgres-password` (admin). Services read these via a mounted Secret / env var, never a hardcoded connection string.
-- **Database-per-service** (per `Microservice-Responsibilities.md`): one shared Postgres instance, separate database per service, each owned by the `payment_platform` user. `scripts/bootstrap.sh`/`.ps1` create each service's database idempotently (`CREATE DATABASE <name> OWNER payment_platform`, skipped if it already exists) once that service is reached in the build — not all five upfront.
-  - `identity` — created Phase 5, Day 17. Connection string: `ConnectionStrings:IdentityDb` in `Identity.Api`'s `appsettings.json` (in-cluster host) / `appsettings.Development.json` (gitignored, localhost via port-forward for local dev).
-  - Wallet/Payment/Notification/Audit's databases are created when each service is reached (Phases 6-9).
+- **Host/port:** `localhost:34567` from the host; `postgres:5432` from inside the Compose network.
+- **Users:** `payment_platform` is the sole user and owns every per-service database.
+- **Password:** `local-dev-payment-platform` (local only).
+- **Database-per-service** (per `Microservice-Responsibilities.md`): one shared Postgres instance, a separate database per service. Connection strings live under `ConnectionStrings:<Service>Db` in each service's `appsettings.json`, with the local host/port in the gitignored `appsettings.Development.json`.
 
-### RabbitMQ (`platform` namespace)
+### RabbitMQ
 
-- **Host/port (in-cluster):** `rabbitmq.platform.svc.cluster.local:5672` (AMQP), `:15672` (management UI)
-- **App user:** `payment_platform` (set in `infra/rabbitmq-values.yaml`)
-- **Credentials:** K8s Secret `rabbitmq` in `platform` — keys `rabbitmq-password` and `rabbitmq-erlang-cookie` (cluster-internal, not an app credential).
+- **Host/port:** `localhost:35672` (AMQP), `localhost:35673` (management UI); `rabbitmq:5672` inside the network.
+- **User/password:** `payment_platform` / `local-dev-rabbitmq` (local only).
+- **Exchange:** `payment-platform.events` (topic). Each consumer queue has a dead-letter exchange `payment-platform.events.dlx` and dead-letter queue `{queue}.dlq`.
 
-### Redis (`platform` namespace)
+### Redis
 
-- **Host/port (in-cluster):** `redis-master.platform.svc.cluster.local:6379`
-- **Credentials:** K8s Secret `redis` in `platform` — key `redis-password`.
+- **Host/port:** `localhost:36379`; `redis:6379` inside the network.
+- **Password:** `local-dev-redis` (local only).
 - Standalone (not replicated) — see `Architecture.md`'s Container Diagram; only backs Gateway rate-limit counters as currently scoped.
 
 ### Not yet provisioned (later phases)
 
-- **Identity/JWT** — signing key (or reference to where it's stored — never in `appsettings.json`), token TTLs. Phase 5.
-- **Observability** — OTLP exporter endpoint (Tempo/Prometheus collector address); Prometheus itself is live in `monitoring` as of Day 9, Tempo lands Phase 15.
-- **Gateway** — per-service base URLs for YARP routing (or service-discovery equivalent within the cluster). Phase 10.
+- **Identity/JWT** — signing key (or reference to where it's stored — never in `appsettings.json`), token TTLs.
+- **Observability** — OTLP exporter endpoint (Tempo); Prometheus is live today, Grafana/Loki/Tempo land in Phase 15.
+- **Gateway** — per-service base URLs for YARP routing (Compose service names). Phase 10.
 
 ## Rollback
 
-- Helm's built-in revision history (`helm rollback <release> <revision>`) is the rollback mechanism — no bespoke tooling. This is rehearsed for real as part of Phase 14 (Day 72: "rehearse rollback") and documented as a runbook in Phase 17 (Day 88).
+Rollback is redeploying the previous git-SHA-tagged image (`docker compose up -d` with the prior tag). No bespoke tooling. Rehearsed for real in Phase 14 (Day 72) and documented as a runbook in Phase 17 (Day 88).

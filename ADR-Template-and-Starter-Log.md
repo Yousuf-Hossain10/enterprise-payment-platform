@@ -76,7 +76,7 @@ Use RabbitMQ as the message broker for all inter-service async communication.
 | Dimension | Assessment |
 |-----------|------------|
 | Complexity | Low — simple exchange/queue model, quick to reason about |
-| Cost | Free, lightweight enough to run in Kind alongside everything else |
+| Cost | Free, lightweight enough to run in Docker Compose alongside everything else |
 | Scalability | Sufficient for this project's volume; not built for Kafka-scale throughput |
 | Learning value | High — teaches queue-based messaging, DLQs, and consumer idempotency without Kafka's operational complexity (partitions, consumer groups, offsets) getting in the way of the core lesson |
 
@@ -103,7 +103,7 @@ The deciding factor isn't "which is more impressive on a resume" — it's which 
 - Revisit trigger: if a future exploration wants to demonstrate event replay or stream processing, that's the moment to evaluate Kafka as a follow-up ADR
 
 ## Action Items
-1. [x] Add RabbitMQ Helm install to `bootstrap.sh`
+1. [x] Add RabbitMQ to the local infrastructure (originally a Helm install in `bootstrap.sh`; now `docker-compose.yml`)
 2. [x] Document DLQ and retry conventions in `Logging-Strategy.md`
 
 ---
@@ -174,15 +174,11 @@ Work through these in phase order. For each, spend real time on the "why," not j
 | ADR-0008 | 9 | Append-only audit table vs. dedicated event store (e.g. EventStoreDB) | What does a purpose-built event store give you that a Postgres table with a hash chain doesn't? |
 | ADR-0009 | 10 | State management: NgRx vs. Angular Signals | At what point does application state become complex enough to justify NgRx's boilerplate? |
 | ADR-0010 | 10 | Gateway: YARP vs. Ocelot | What's actually different between them beyond "one is Microsoft's"? |
-| ADR-0011 | 12 | Namespace-per-environment vs. cluster-per-environment | What blast-radius difference does this create if a NetworkPolicy is misconfigured? |
-| ADR-0012 | 12 | Secrets: plain K8s Secrets vs. external-secrets/Vault, and when to switch | Is base64-encoded-in-etcd an acceptable risk at each project stage, and why or why not? |
-| ADR-0013 | 13 | Helm vs. Kustomize | What's the philosophical difference between "templating" and "patching," and which one fits a monorepo with many similar services better? |
 | ADR-0014 | 14 | Self-hosted vs. GitHub-hosted CI runners | What are you actually gaining from self-hosting for a solo project, versus what it's costing you in maintenance? |
 | ADR-0015 | 15 | Tracing backend: Tempo vs. Jaeger | Beyond "Grafana-native," what operational differences matter at your scale? |
-| ADR-0016 | 16 | Service mesh / mTLS — adopt now or defer | What does NetworkPolicy alone *not* protect against that mTLS would? |
 | ADR-0017 | 17 | Load testing tool: k6 vs. Gatling vs. JMeter | What does each optimize for (scripting ergonomics vs. protocol coverage vs. ecosystem maturity)? |
 | ADR-0018 | 18 | Risk service fail-open vs. fail-closed on outage | If you were the business owner, not the engineer, which failure mode would you actually want — and does that change your answer? |
 | ADR-0019 | 19 | Reporting service: rebuild-on-demand vs. always-on replica | What does "always eventually consistent" cost you operationally that a rebuild-on-demand model avoids, and vice versa? |
-| ADR-0020 | 3 | Local cluster: `kind` vs. Docker Desktop Kubernetes | This one wasn't chosen deliberately — it was forced by `kind` being unreachable from the dev sandbox. Now that you're not blocked, is Docker Desktop Kubernetes still the right call for the rest of the project, or is `kind`'s multi-node support worth going back for before Phase 12's NetworkPolicy/HPA work needs it? |
+| ADR-0020 | 3 | Local infrastructure: Docker Compose vs. Kubernetes (kind / Docker Desktop) | What did a local Kubernetes cluster actually buy a solo project, and what did it cost in setup, fragility and cognitive load? |
 
-Add new rows as you discover more decisions mid-implementation — the log above is a floor, not a ceiling. ADR-0020 is a live example: Day 7 hit a real infrastructure substitution that wasn't on the original list, and it got added rather than left undocumented.
+Add new rows as you discover more decisions mid-implementation — the log above is a floor, not a ceiling. ADR-0020 is a live example: the local-infrastructure approach changed mid-project (kind, then Docker Desktop Kubernetes, then Docker Compose) and got added rather than left undocumented. ADR-0011, -0012, -0013 and -0016 were removed when Kubernetes was dropped — their numbers are intentionally not reused.

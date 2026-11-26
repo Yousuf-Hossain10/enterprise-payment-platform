@@ -46,9 +46,9 @@ Use this alongside the Learning Journal — the "explain it like I'm teaching a 
 **Why it matters:** frontend architecture decisions age differently than backend ones — a BFF choice you make here affects every future client (mobile app, third-party integration) you might add.
 **Test yourself:** What breaks for a future mobile client if the frontend currently calls services directly instead of through the Gateway?
 
-### Phase 12 — Kubernetes Manifests
-**Concepts:** readiness vs. liveness probes (and the outage pattern caused by conflating them), resource requests/limits and Kubernetes QoS classes, the NetworkPolicy default-deny model, HPA scaling mechanics.
-**Why it matters:** most Kubernetes production incidents trace back to misunderstanding one of these four things, not to Kubernetes itself being unreliable.
+### Phase 12 — Compose Full Stack
+**Concepts:** health checks vs. start-up ordering (`depends_on: service_healthy`), restart policies, resource limits, network segmentation as a trust boundary.
+**Why it matters:** most "works on my machine" failures trace back to start-up races and unintended network reachability, not to the services themselves.
 **Test yourself:** What happens to traffic routing if your readiness probe is misconfigured to always return 200, even while the app is unable to reach Postgres?
 
 ### Phase 14 — GitHub Actions CI/CD
@@ -69,7 +69,7 @@ Use this alongside the Learning Journal — the "explain it like I'm teaching a 
 ### Phase 17 — Comprehensive Testing
 **Concepts:** the test pyramid (and why it's a pyramid, not a rectangle), consumer-driven contract testing, chaos engineering's core principle (verify hypotheses about system behavior under real, injected failure rather than assuming resilience).
 **Why it matters:** chaos engineering in particular is a mindset most engineers only adopt after being burned by an incident that "should have been caught" — doing it deliberately here is a shortcut past that scar tissue.
-**Test yourself:** What specific hypothesis is your chaos test (killing a Wallet pod under load) actually verifying, in one sentence?
+**Test yourself:** What specific hypothesis is your chaos test (killing the Wallet container under load) actually verifying, in one sentence?
 
 ---
 
@@ -88,7 +88,6 @@ Use this alongside the Learning Journal — the "explain it like I'm teaching a 
 - *Designing Data-Intensive Applications* — Martin Kleppmann (the single best book for Phases 6–9's data/consistency concepts)
 - *Release It!* — Michael Nygard (Phase 7's circuit breaker/bulkhead patterns, straight from the source)
 - *Building Microservices* — Sam Newman (service boundaries, Phase 1 and 9 especially)
-- *Kubernetes Patterns* — Bilgin Ibryam & Roland Huß (Phases 12–13)
 - *Site Reliability Engineering* and *The SRE Workbook* — Google (free online; Phase 15's SLO/error-budget concepts come straight from here)
 - *Accelerate* — Nicole Forsgren, Jez Humble, Gene Kim (the research behind why Phase 14's CI/CD practices matter, not just how to configure them)
 - OWASP ASVS and OWASP Top 10 (official, freely available — Phase 16)

@@ -1,4 +1,4 @@
-## [Date] — Phase 16: OWASP ZAP baseline scan, triage findings, ADR-0016
+## [Date] — Phase 16: OWASP ZAP baseline scan, triage findings
 
 **Time spent:**
 **Status:**
@@ -15,7 +15,7 @@
 ### How I resolved it
 
 ### Decisions made
-ADR-0016 (service mesh / mTLS — adopt now or defer)
+
 
 ### Resources used
 

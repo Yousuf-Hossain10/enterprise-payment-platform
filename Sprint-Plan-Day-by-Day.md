@@ -59,14 +59,16 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 
 ## Phase 3 — Local Infrastructure *(Weeks 2–3, Days 7–10)*
 
-**Sprint goal:** one script stands up the entire local platform.
+**Sprint goal:** one command stands up the entire local platform.
+
+> **Changed 2026-11-27:** Days 7–10 were originally built on a local Kubernetes cluster (kind/Docker Desktop, Helm, bootstrap scripts). Kubernetes was dropped from the whole project as disproportionate for a solo project; local infrastructure is now Docker Compose (`docker-compose.yml`). The table below describes the Compose end state.
 
 | Day | Focus | Commit |
 |---|---|---|
-| 7 | `kind-config.yaml`, `bootstrap.sh` skeleton, cluster + namespace creation | `feat(infra): add kind cluster config and namespace bootstrap` |
-| 8 | Add Postgres/RabbitMQ/Redis Helm installs to bootstrap script | `feat(infra): provision postgres, rabbitmq, and redis via bootstrap script` |
-| 9 | Add NGINX Ingress, Prometheus/Grafana/Loki installs | `feat(infra): add ingress and observability stack to bootstrap script` |
-| 10 | Add `teardown.sh`, test full bootstrap/teardown cycle, document env vars in `Deployment-Strategy.md` | `feat(infra): add teardown script and verify full bootstrap cycle` |
+| 7 | Compose file: Postgres (database-per-service init script), shared network and volumes | `feat(infra): add docker compose with postgres and per-service databases` |
+| 8 | Add RabbitMQ and Redis with health checks | `feat(infra): add rabbitmq and redis to compose stack` |
+| 9 | Add Prometheus (and later Grafana/Loki) to the Compose stack | `feat(infra): add observability stack to compose` |
+| 10 | Verify full `up` / `down -v` cycle, document env vars and ports in `Deployment-Strategy.md` | `docs(infra): document compose workflow and verify full cycle` |
 
 ## Phase 4 — Shared Backend Foundation Libraries *(Weeks 3–4, Days 11–16)*
 
@@ -170,29 +172,22 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 | 55 | Multi-stage Dockerfiles for all 5 services + gateway (non-root, alpine) | `feat(docker): add multi-stage non-root dockerfiles for all services` |
 | 56 | Angular Dockerfile (nginx), Trivy scan, image size budget check | `feat(docker): add frontend image and trivy vulnerability scanning` |
 
-## Phase 12 — Kubernetes Manifests *(Weeks 15–16, Days 57–62)*
+## Phase 12 — Compose Full Stack *(Weeks 15–16, Days 57–62)*
 
-**Sprint goal:** declarative, least-privilege deployment definitions.
-
-| Day | Focus | Commit |
-|---|---|---|
-| 57 | Deployment + Service manifests — Identity, Wallet | `feat(k8s): add deployment and service manifests for identity and wallet` |
-| 58 | Deployment + Service manifests — Payment, Notification, Audit, Gateway | `feat(k8s): add deployment and service manifests for remaining services` |
-| 59 | ConfigMaps, sealed Secrets, Ingress | `feat(k8s): add configmaps, sealed secrets, and ingress routing` |
-| 60 | HPA + PodDisruptionBudget per service | `feat(k8s): add horizontal pod autoscaling and disruption budgets` |
-| 61 | NetworkPolicies (default-deny + explicit allows) | `feat(k8s): enforce default-deny network policies between services` |
-| 62 | `kubeconform` validation, apply to Kind, verify NetworkPolicy blocks disallowed calls; journal entry | `test(k8s): validate manifests and verify network policy enforcement` |
-
-## Phase 13 — Helm Charts *(Weeks 16–17, Days 63–66)*
-
-**Sprint goal:** environment-parameterized packaging of Phase 12's manifests.
+**Sprint goal:** the whole platform — every service, the gateway and the frontend — runs from one `docker compose up`.
 
 | Day | Focus | Commit |
 |---|---|---|
-| 63 | Umbrella chart scaffold, subcharts per service | `feat(helm): scaffold umbrella chart with per-service subcharts` |
-| 64 | Parameterize `values.yaml` per dev/staging/prod | `feat(helm): add environment-specific values files` |
-| 65 | Golden-file tests (`helm template` output committed) | `test(helm): add golden file tests for chart rendering` |
-| 66 | `helm lint` + `ct lint` clean; ADR-0013; journal entry | `docs: finalize helm vs kustomize adr` |
+| 57 | Compose services for Identity and Wallet (build from Phase 11 Dockerfiles, health checks, `depends_on: service_healthy`) | `feat(compose): add identity and wallet services to compose stack` |
+| 58 | Compose services for Payment, Notification, Audit, Gateway, Frontend | `feat(compose): add remaining services and gateway to compose stack` |
+| 59 | Configuration and secrets via `.env` (gitignored) + committed `.env.example`; no secrets in the compose file | `feat(compose): externalize configuration and secrets via env files` |
+| 60 | Restart policies and resource limits per service | `feat(compose): add restart policies and resource limits` |
+| 61 | Network isolation: separate `edge` / `backend` / `data` networks so only the gateway is reachable from outside and only services can reach databases | `feat(compose): isolate edge, backend, and data networks` |
+| 62 | Full-stack smoke test (`up`, register → fund → pay → notification), verify network isolation blocks disallowed calls; journal entry | `test(compose): verify full stack smoke test and network isolation` |
+
+## Phase 13 — *(removed)*
+
+Originally Helm charts (Days 63–66). Removed with Kubernetes on 2026-11-27 — there is nothing to template. Days 63–66 are unallocated buffer: use them to catch up on Learning Journal backlog or deepen test coverage for the phases already built.
 
 ## Phase 14 — GitHub Actions CI/CD *(Weeks 17–18, Days 67–72)*
 
@@ -203,9 +198,9 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 | 67 | Build/test workflow (`dotnet build --warnaserror`, `dotnet test`) | `ci: add dotnet build and test workflow` |
 | 68 | Frontend workflow (`npm ci`, build, Playwright) | `ci: add frontend build and e2e test workflow` |
 | 69 | Docker build + Trivy scan job | `ci: add docker build and vulnerability scan job` |
-| 70 | Helm lint/template + `kubeconform` validation job | `ci: add helm and kubernetes manifest validation job` |
+| 70 | Compose validation job (`docker compose config`, full-stack up + smoke test in CI) | `ci: add compose validation and smoke test job` |
 | 71 | Self-hosted runner setup, branch protection rules | `ci: configure self-hosted runner and branch protection` |
-| 72 | Prod deploy job with manual approval gate; rehearse rollback; ADR-0014; journal entry | `ci: add manual-approval production deploy job` |
+| 72 | Release job: build and push versioned images to GHCR behind a manual approval gate; rehearse rollback by redeploying the previous tag; ADR-0014; journal entry | `ci: add manual-approval image release job` |
 
 ## Phase 15 — Observability Stack *(Weeks 19–20, Days 73–78)*
 
@@ -229,7 +224,7 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 | 79 | STRIDE threat model for Wallet, Payment, Identity | `docs: add stride threat models for critical services` |
 | 80 | Dependabot/Snyk + gitleaks CI integration | `ci: add dependency and secret scanning` |
 | 81 | Rate limiting at the Gateway (login + payments) | `feat(gateway): add rate limiting on sensitive endpoints` |
-| 82 | OWASP ZAP baseline scan, triage findings; ADR-0016; journal entry | `docs: document zap scan results and mtls deferral decision` |
+| 82 | OWASP ZAP baseline scan, triage findings; journal entry | `docs: document zap scan results and triage` |
 
 ## Phase 17 — Comprehensive Testing & Documentation *(Weeks 21–22, Days 83–88)*
 
@@ -240,7 +235,7 @@ Each session, point Claude Code at this folder and give it three things: (1) the
 | 83 | Document test pyramid ratios, audit current coverage gaps | `docs: define test pyramid strategy and coverage targets` |
 | 84 | k6 load test script against the payment endpoint | `test(load): add k6 load test for payment endpoint` |
 | 85 | Run load test, tune until the SLA is met (p95 target) | `perf(payment): tune capture path to meet p95 latency sla` |
-| 86 | Chaos test — kill a Wallet pod under load | `test(chaos): verify graceful recovery on wallet pod failure under load` |
+| 86 | Chaos test — kill the Wallet container under load (`docker kill`, restart policy brings it back) | `test(chaos): verify graceful recovery on wallet container failure under load` |
 | 87 | Refresh all Phase 1 docs to match the final implementation | `docs: refresh architecture docs to match final implementation` |
 | 88 | Write on-call, incident-response, backup/restore runbooks; dry-run each; ADR-0017; journal entry | `docs: add operational runbooks and dry-run results` |
 

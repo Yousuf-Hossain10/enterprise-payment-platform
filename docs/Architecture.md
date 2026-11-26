@@ -23,7 +23,7 @@ Each service is a separate Clean Architecture solution (`Api` / `Application` / 
 ### Synchronous (HTTP)
 
 - The **Angular frontend never talks to a service directly** — every request goes through the **Gateway** (YARP-based BFF), which is responsible for routing, auth-token validation, and rate limiting on sensitive endpoints.
-- The Gateway forwards requests to the appropriate service over the cluster-internal network.
+- The Gateway forwards requests to the appropriate service over the internal Compose `backend` network.
 - **Payment → Wallet** is the one significant service-to-service synchronous call in the system: Payment needs a real-time, consistent answer ("did the debit succeed?") before it can decide the next state transition in its saga. This call is wrapped in Polly retry and circuit-breaker policies since Wallet's availability directly gates Payment's ability to make progress.
 - All synchronous financial endpoints (`POST /payments`, wallet debit/credit) require an `Idempotency-Key` header so retries — from Polly, from the client, or from a network blip — never double-process money movement.
 
@@ -142,28 +142,30 @@ flowchart LR
 
 ## Deployment Diagram
 
-Kubernetes namespace layout (Phase 3), the pods within each, and the NetworkPolicy-restricted paths between them (Phase 12, Day 61 — default-deny with explicit allows).
+The Docker Compose service layout (infrastructure from Phase 3, services from Phase 12): which containers exist, which network each joins, and which ports are published to the host. Network segmentation (Phase 12, Day 61) is what restricts service-to-service and service-to-database traffic.
 
 ```mermaid
 flowchart TB
-    Internet((Browser)) --> Ingress
+    Internet((Browser)) --> Web
 
-    subgraph Cluster["Docker Desktop Kubernetes (see Deployment-Strategy.md)"]
-        subgraph NSIngress["namespace: ingress-nginx"]
-            Ingress[NGINX Ingress Controller]
+    subgraph Host["Docker Compose (see Deployment-Strategy.md)"]
+        subgraph Edge["network: edge"]
+            Web[Angular frontend - nginx]
+            GW[Gateway]
         end
-        subgraph NSPlatform["namespace: platform"]
-            GWPod[Gateway Pods]
-            IdPod[Identity Pods]
-            WPod[Wallet Pods]
-            PPod[Payment Pods]
-            NPod[Notification Pods]
-            APod[Audit Pods]
-            PG[(Postgres StatefulSets)]
-            MQ[(RabbitMQ StatefulSet)]
-            RedisPod[(Redis)]
+        subgraph Backend["network: backend"]
+            Id[Identity]
+            W[Wallet]
+            P[Payment]
+            N[Notification]
+            A[Audit]
         end
-        subgraph NSMonitoring["namespace: monitoring"]
+        subgraph Data["network: data"]
+            PG[(Postgres - one database per service)]
+            MQ[(RabbitMQ)]
+            RedisC[(Redis)]
+        end
+        subgraph Obs["observability"]
             Prom[Prometheus]
             Graf[Grafana]
             Loki[Loki]
@@ -171,32 +173,32 @@ flowchart TB
         end
     end
 
-    Ingress --> GWPod
-    GWPod -->|allowed| IdPod
-    GWPod -->|allowed| WPod
-    GWPod -->|allowed| PPod
-    GWPod -->|allowed| NPod
-    GWPod -->|allowed| APod
-    PPod -->|allowed| WPod
-    GWPod -.->|allowed| RedisPod
+    Web --> GW
+    GW -->|allowed| Id
+    GW -->|allowed| W
+    GW -->|allowed| P
+    GW -->|allowed| N
+    GW -->|allowed| A
+    P -->|allowed| W
+    GW -.-> RedisC
 
-    IdPod --> PG
-    WPod --> PG
-    PPod --> PG
-    NPod --> PG
-    APod --> PG
+    Id --> PG
+    W --> PG
+    P --> PG
+    N --> PG
+    A --> PG
 
-    PPod -.publish.-> MQ
-    WPod -.publish.-> MQ
-    MQ -.consume.-> NPod
-    MQ -.consume.-> APod
+    P -.publish.-> MQ
+    W -.publish.-> MQ
+    MQ -.consume.-> N
+    MQ -.consume.-> A
 
-    GWPod -.metrics/logs/traces.-> Prom
-    GWPod -.-> Loki
-    GWPod -.-> Tempo
+    GW -.metrics/logs/traces.-> Prom
+    GW -.-> Loki
+    GW -.-> Tempo
 ```
 
-All service-to-service edges not shown (e.g. Identity → Wallet, Notification → Payment) are denied by default — the NetworkPolicy allow-list only covers the paths drawn above, matching the actual call graph in `Microservice-Responsibilities.md`.
+Only the frontend and gateway are published to the host. Service-to-service edges not shown (e.g. Identity → Wallet, Notification → Payment) are not routable by design — services only join the networks their real call graph in `Microservice-Responsibilities.md` requires.
 
 ## Sequence Diagrams
 

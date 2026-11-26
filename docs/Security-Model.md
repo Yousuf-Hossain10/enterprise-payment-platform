@@ -12,22 +12,22 @@ This is the outline defined in `Phase4-17_Breakdown_and_Security_Model.md`, popu
 
 - Access token TTL and refresh token rotation/revocation strategy are decided as ADR-0005 (JWT vs. opaque tokens + introspection) in Phase 5 — not finalized yet, per `Technology-Decisions.md`'s ADR index.
 - Whatever the TTL, refresh tokens rotate on use (a used refresh token is immediately invalidated and replaced) and are revocable server-side (`RefreshToken.Revoked` flag, per the domain model sketched in the tutorial's Phase 5 section) — this part is fixed regardless of the ADR-0005 outcome, since it's a baseline expectation, not a trade-off.
-- Signing keys do not live in `appsettings.json` or source control — local dev sources them from a K8s Secret (Phase 3); where a real system would keep them (Vault, a cloud KMS) is noted as a "how this would differ in production" callout when Phase 16 is reached, not implemented here.
+- Signing keys do not live in `appsettings.json` or source control — local dev sources them from a gitignored `.env` file (Phase 12); where a real system would keep them (Vault, a cloud KMS) is noted as a "how this would differ in production" callout when Phase 16 is reached, not implemented here.
 
 ## 3. Secrets Management
 
-- **Local/dev:** plain Kubernetes Secrets, provisioned by `scripts/bootstrap.sh`/`.ps1` (Phase 3, Day 8). This is an accepted risk at this project stage — the local cluster (Docker Desktop Kubernetes, see `Deployment-Strategy.md`) is single-user with no external exposure.
-- **What a real production system would do instead:** external-secrets or Vault, so secrets aren't base64-in-etcd. This is captured as ADR-0012 (Phase 12) rather than implemented, since standing up Vault for a solo local-only project would be infrastructure cosplay without a real secret-rotation need to justify it — the ADR is where that reasoning gets written up properly.
+- **Local/dev:** plaintext credentials in `docker-compose.yml` (infrastructure, Phase 3) moving to a gitignored `.env` file with a committed `.env.example` (Phase 12). This is an accepted risk at this project stage — the local Compose stack (see `Deployment-Strategy.md`) is single-user with no external exposure.
+- **What a real production system would do instead:** a secrets manager (Vault, a cloud KMS or secrets service) with rotation and audited access, rather than env files. Not implemented — standing one up for a solo local-only project would be infrastructure cosplay without a real secret-rotation need to justify it; noted here as a known simulation gap.
 - CI/CD secret handling (how GitHub Actions accesses deploy credentials without printing them to logs) is defined in Phase 14 once the pipeline exists.
 
 ## 4. Network Security
 
-- NetworkPolicies (Phase 12, Day 61) enforce default-deny between namespaces/pods, with explicit allow rules per legitimate call path (e.g. Gateway → each service, Payment → Wallet, every service → its own Postgres/RabbitMQ). No service can reach another service it has no documented reason to call.
-- Ingress TLS termination happens at the NGINX Ingress controller (Phase 3); internal cluster traffic is plaintext HTTP for now — mTLS between services is an explicit, documented deferral (ADR-0016, Phase 16), not an oversight, since NetworkPolicies already provide meaningful isolation without the operational cost of a service mesh at this scale.
+- Compose network segmentation (Phase 12, Day 61) — separate `edge`, `backend` and `data` networks — means only the gateway and frontend are published to the host, and a container can only reach the networks it joins (e.g. only services that own a database join `data`). No service can reach another service or datastore it has no documented reason to use.
+- TLS terminates at the gateway; internal Compose-network traffic is plaintext HTTP — mTLS between services is an explicit, documented non-goal, not an oversight, since network segmentation already provides meaningful isolation without the operational cost of a service mesh at this scale.
 
 ## 5. Data Protection
 
-- Postgres encryption at rest is deferred to whatever the underlying storage layer provides (Docker Desktop Kubernetes' default StorageClass has no encryption-at-rest guarantee) — noted explicitly as a simulation limitation, not something this project claims to solve.
+- Postgres encryption at rest is deferred to whatever the underlying storage layer provides (Docker named volumes have no encryption-at-rest guarantee) — noted explicitly as a simulation limitation, not something this project claims to solve.
 - **This platform simulates payment data; it does not process real payment data.** No real cardholder data, no real PCI-DSS scope. Amounts, account identifiers, and "payments" are internal-ledger constructs only — this is stated here explicitly so the security posture is never misread as a claim of real financial-system compliance.
 - PII is limited to what Identity stores (email, password hash) — no additional PII fields are planned elsewhere in the system as currently scoped.
 

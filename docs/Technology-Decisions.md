@@ -32,15 +32,12 @@ Anything with a real alternative to weigh — which message broker, which passwo
 | ADR-0008 | Append-Only Audit Table vs. Dedicated Event Store | 9 | Pending |
 | ADR-0009 | State Management — NgRx vs. Angular Signals | 10 | Pending |
 | ADR-0010 | Gateway — YARP vs. Ocelot | 10 | Pending |
-| ADR-0011 | Namespace-per-Environment vs. Cluster-per-Environment | 12 | Pending |
-| ADR-0012 | Secrets — Plain K8s Secrets vs. External-Secrets/Vault | 12 | Pending |
-| ADR-0013 | Helm vs. Kustomize | 13 | Pending |
 | ADR-0014 | Self-Hosted vs. GitHub-Hosted CI Runners | 14 | Pending |
 | ADR-0015 | Tracing Backend — Tempo vs. Jaeger | 15 | Pending |
-| ADR-0016 | Service Mesh / mTLS — Adopt Now or Defer | 16 | Pending |
 | ADR-0017 | Load Testing Tool — k6 vs. Gatling vs. JMeter | 17 | Pending |
 | ADR-0018 | Risk Service — Fail-Open vs. Fail-Closed on Outage | 18 | Pending |
 | ADR-0019 | Reporting Service — Rebuild-on-Demand vs. Always-On Replica | 19 | Pending |
+| ADR-0020 | Local Infrastructure — Docker Compose vs. Kubernetes | 3 | Proposed |
 
 ADR-0001 and ADR-0002 are the two worked examples already written in `ADR-Template-and-Starter-Log.md` and are marked Accepted here to match. As of 2026-08-17, ADRs are drafted by Claude (grounded in the actual implementation) and reviewed/accepted by the project owner, per CLAUDE.md — reversed from the original "written by the project owner only" instruction.
 

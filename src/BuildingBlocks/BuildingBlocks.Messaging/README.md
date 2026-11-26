@@ -55,7 +55,7 @@ Configuration (bound + validated on startup via `BuildingBlocks.Common`'s `AddVa
 
 ```json
 {
-  "RabbitMq": { "HostName": "rabbitmq.platform.svc.cluster.local", "UserName": "...", "Password": "..." },
+  "RabbitMq": { "HostName": "rabbitmq", "UserName": "...", "Password": "..." },
   "OutboxDispatcher": { "PollInterval": "00:00:05", "BatchSize": 50 }
 }
 ```

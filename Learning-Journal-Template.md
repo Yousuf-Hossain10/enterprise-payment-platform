@@ -128,8 +128,8 @@ Check these off as you can genuinely pass the "explain it to a junior dev" test 
 | 8 | Message delivery semantics (at-least-once, etc.) | ☐ | |
 | 9 | Event sourcing vs audit logging | ☐ | |
 | 10 | BFF pattern | ☐ | |
-| 12 | Readiness vs liveness probes | ☐ | |
-| 12 | NetworkPolicy default-deny model | ☐ | |
+| 12 | Health checks vs start-up ordering | ☐ | |
+| 12 | Network segmentation as a trust boundary | ☐ | |
 | 14 | Deployment strategies (rolling/blue-green/canary) | ☐ | |
 | 15 | Three pillars of observability | ☐ | |
 | 15 | SLI / SLO / error budgets | ☐ | |

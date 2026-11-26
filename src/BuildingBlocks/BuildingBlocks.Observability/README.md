@@ -25,7 +25,7 @@ builder.Host.UsePlatformSerilog();
 
 ## `MapPlatformHealthChecks()` + Prometheus scraping (Day 15)
 
-Liveness/readiness convention, per `docs/Deployment-Strategy.md` — a pod isn't "up" for traffic routing until its readiness endpoint reports healthy, including a real check against its dependencies:
+Liveness/readiness convention, per `docs/Deployment-Strategy.md` — a container isn't "healthy" for dependents until its readiness endpoint reports healthy, including a real check against its dependencies:
 
 - **`/health/live`** — runs zero checks. "Is the process alive" shouldn't fail because a downstream dependency is down.
 - **`/health/ready`** — runs every check tagged `HealthCheckEndpointExtensions.ReadyTag`. Each service adds its own DB/broker checks with this tag; this library has no opinion on what those checks are.

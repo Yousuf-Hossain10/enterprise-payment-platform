@@ -18,7 +18,7 @@ Use RabbitMQ as the message broker for all inter-service async communication.
 | Dimension | Assessment |
 |-----------|------------|
 | Complexity | Low — simple exchange/queue model, quick to reason about |
-| Cost | Free, lightweight enough to run in Kind alongside everything else |
+| Cost | Free, lightweight enough to run in Docker Compose alongside everything else |
 | Scalability | Sufficient for this project's volume; not built for Kafka-scale throughput |
 | Learning value | High — teaches queue-based messaging, DLQs, and consumer idempotency without Kafka's operational complexity (partitions, consumer groups, offsets) getting in the way of the core lesson |
 
@@ -48,5 +48,5 @@ The deciding factor isn't "which is more impressive on a resume" — it's which 
 
 ## Action Items
 
-1. [x] Add RabbitMQ Helm install to `bootstrap.sh`
+1. [x] Add RabbitMQ to the local infrastructure (`docker-compose.yml`; originally a Helm install in `bootstrap.sh`)
 2. [x] Document DLQ and retry conventions in `Logging-Strategy.md`
