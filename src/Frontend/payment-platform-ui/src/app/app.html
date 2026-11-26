@@ -1,1 +1,20 @@
-<router-outlet />
+<a class="skip-link" href="#main" (click)="skipToMain($event)">Skip to main content</a>
+
+<header class="app-header">
+  <a class="brand" routerLink="/">Payment Platform</a>
+
+  <nav aria-label="Primary">
+    <a routerLink="/wallet" routerLinkActive="active" ariaCurrentWhenActive="page">Wallet</a>
+    <a routerLink="/payments" routerLinkActive="active" ariaCurrentWhenActive="page">Payments</a>
+  </nav>
+
+  <a class="signin" routerLink="/login" routerLinkActive="active" ariaCurrentWhenActive="page">Sign in</a>
+</header>
+
+<main id="main" #main tabindex="-1">
+  <router-outlet />
+</main>
+
+<footer class="app-footer">
+  <p>Payment Platform &mdash; a simulated payments system. No real money moves.</p>
+</footer>

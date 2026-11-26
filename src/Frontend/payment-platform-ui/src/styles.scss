@@ -1,1 +1,85 @@
-/* You can add global styles to this file, and also import other style files */
+// Global design tokens and base styles. Colour pairs are chosen to meet WCAG AA contrast (4.5:1 for
+// text) in both schemes - verified by the Phase 10 accessibility pass (axe-core).
+:root {
+  color-scheme: light dark;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --surface: #ffffff;
+  --surface-raised: #f4f6f8;
+  --border: #c7ced6;
+  --text: #14181d;
+  --text-muted: #4a5561;
+  --accent: #0b5cad;
+  --accent-contrast: #ffffff;
+  --danger: #b00020;
+  --focus: #0b5cad;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+  --radius: 0.5rem;
+  --content-width: 64rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #10151a;
+    --surface-raised: #1a2128;
+    --border: #3a4552;
+    --text: #e8edf2;
+    --text-muted: #aab4bf;
+    --accent: #6cb2f2;
+    --accent-contrast: #08111a;
+    --danger: #ff8a9b;
+    --focus: #6cb2f2;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+h1 {
+  font-size: 1.75rem;
+  margin: 0 0 var(--space-3);
+}
+
+a {
+  color: var(--accent);
+}
+
+// Never remove the focus indicator - keyboard users depend on it.
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+// Programmatic focus targets (the <main> region after navigation) are not interactive; no ring needed.
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
