@@ -46,7 +46,12 @@ public sealed class AuditEntry
     /// </summary>
     public string Payload { get; init; } = default!;
 
-    public string CorrelationId { get; init; } = default!;
+    /// <summary>
+    /// The request correlation id the event was published under, or null when the publisher
+    /// did not carry one. Null is recorded as null rather than a made-up value: the log is
+    /// immutable, so a fabricated id could never be corrected later.
+    /// </summary>
+    public string? CorrelationId { get; init; }
 
     /// <summary>When the event happened, according to the publishing service.</summary>
     public DateTime OccurredAtUtc { get; init; }
@@ -65,7 +70,7 @@ public sealed class AuditEntry
         string eventType,
         string entityId,
         string payload,
-        string correlationId,
+        string? correlationId,
         DateTime occurredAtUtc,
         DateTime recordedAtUtc,
         string? previousHash)
@@ -75,7 +80,7 @@ public sealed class AuditEntry
         ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
         ArgumentNullException.ThrowIfNull(payload);
-        ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
+        correlationId = string.IsNullOrWhiteSpace(correlationId) ? null : correlationId;
 
         // Postgres timestamptz stores microseconds; .NET DateTime carries 100ns ticks. Truncate
         // up front so what is hashed is exactly what the database will hand back later.
@@ -118,7 +123,7 @@ public sealed class AuditEntry
         string eventType,
         string entityId,
         string payload,
-        string correlationId,
+        string? correlationId,
         DateTime occurredAtUtc,
         string? previousHash)
     {
@@ -134,7 +139,7 @@ public sealed class AuditEntry
             eventType,
             entityId,
             payload,
-            correlationId,
+            correlationId ?? string.Empty,
             TruncateToMicroseconds(occurredAtUtc).ToString("O", CultureInfo.InvariantCulture),
             previousHash ?? string.Empty);
 

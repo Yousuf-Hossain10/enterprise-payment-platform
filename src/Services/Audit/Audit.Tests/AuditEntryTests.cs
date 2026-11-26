@@ -11,7 +11,7 @@ public class AuditEntryTests
         string eventType = "PaymentCaptured",
         string entityId = "payment-1",
         string payload = "{\"Amount\":40}",
-        string correlationId = "corr-1",
+        string? correlationId = "corr-1",
         string? previousHash = null) =>
         AuditEntry.Create(messageId ?? Guid.NewGuid(), eventType, entityId, payload, correlationId, Occurred, Occurred, previousHash);
 
@@ -147,7 +147,18 @@ public class AuditEntryTests
     {
         Assert.Throws<ArgumentException>(() => NewEntry(eventType: blank));
         Assert.Throws<ArgumentException>(() => NewEntry(entityId: blank));
-        Assert.Throws<ArgumentException>(() => NewEntry(correlationId: blank));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_missing_or_blank_correlation_id_is_recorded_as_null(string? correlationId)
+    {
+        var entry = NewEntry(correlationId: correlationId!);
+
+        Assert.Null(entry.CorrelationId);
+        Assert.Equal(entry.Hash, entry.RecomputeHash());
     }
 
     [Fact]

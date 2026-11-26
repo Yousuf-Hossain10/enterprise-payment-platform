@@ -29,7 +29,6 @@ namespace Audit.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("CorrelationId")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
@@ -78,6 +77,9 @@ namespace Audit.Infrastructure.Migrations
                     b.HasIndex("CorrelationId");
 
                     b.HasIndex("EventMessageId")
+                        .IsUnique();
+
+                    b.HasIndex("PreviousHash")
                         .IsUnique();
 
                     b.HasIndex("Sequence")

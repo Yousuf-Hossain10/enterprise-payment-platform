@@ -20,9 +20,15 @@ public class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntry>
         // at-least-once delivery, enforced by the database rather than by a check-then-insert.
         builder.HasIndex(e => e.EventMessageId).IsUnique();
 
+        // A chain cannot fork: two entries may never claim the same predecessor. Appends are
+        // serialised by an advisory lock (AuditRepository); this index is the backstop that
+        // would reject a fork if that lock were ever bypassed. (Nulls are distinct in Postgres,
+        // so it does not constrain the genesis entry - the lock does.)
+        builder.HasIndex(e => e.PreviousHash).IsUnique();
+
         builder.Property(e => e.EventType).HasMaxLength(200).IsRequired();
         builder.Property(e => e.EntityId).HasMaxLength(200).IsRequired();
-        builder.Property(e => e.CorrelationId).HasMaxLength(200).IsRequired();
+        builder.Property(e => e.CorrelationId).HasMaxLength(200);
         builder.Property(e => e.Payload).HasColumnType("text").IsRequired();
         builder.Property(e => e.PreviousHash).HasMaxLength(64).IsFixedLength();
         builder.Property(e => e.Hash).HasMaxLength(64).IsFixedLength().IsRequired();
