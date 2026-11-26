@@ -18,7 +18,8 @@ public class GatewayRoutingTests : IAsyncLifetime
     public async Task DisposeAsync() => await _host.DisposeAsync();
 
     [Theory]
-    [InlineData("/api/v1/wallet/accounts/1/balance", "wallet")]
+    [InlineData("/api/v1/accounts", "wallet")]
+    [InlineData("/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000", "wallet")]
     [InlineData("/api/v1/payments", "payment")]
     [InlineData("/api/v1/payments/5a1f2c3e-0000-0000-0000-000000000000", "payment")]
     [InlineData("/api/v1/notifications/recent", "notification")]
@@ -56,7 +57,8 @@ public class GatewayRoutingTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/api/v1/wallet/accounts/1/balance")]
+    [InlineData("/api/v1/accounts")]
+    [InlineData("/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000")]
     [InlineData("/api/v1/payments")]
     [InlineData("/api/v1/notifications/recent")]
     [InlineData("/api/v1/audit")]
@@ -114,6 +116,39 @@ public class GatewayRoutingTests : IAsyncLifetime
         Assert.Equal("POST", received.Method);
         Assert.Equal("{\"amount\":10}", received.Body);
         Assert.Equal($"Bearer {token}", received.Authorization);
+    }
+
+    [Fact]
+    public async Task Opening_and_funding_an_account_are_routed_to_the_wallet_with_their_methods_and_bodies()
+    {
+        var client = _host.CreateClient(GatewayTestHost.Token());
+        const string account = "5a1f2c3e-0000-0000-0000-000000000000";
+
+        var open = await client.PostAsync("/api/v1/accounts", new StringContent("{\"currency\":\"USD\"}", Encoding.UTF8, "application/json"));
+        var fund = await client.PostAsync($"/api/v1/accounts/{account}/fund", new StringContent("{\"amount\":50}", Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, open.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, fund.StatusCode);
+        var received = _host.Stubs["wallet"].Received;
+        Assert.Equal(["POST /api/v1/accounts", $"POST /api/v1/accounts/{account}/fund"], received.Select(r => $"{r.Method} {r.Path}"));
+        Assert.Equal("{\"amount\":50}", received[1].Body);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000/debit")]
+    [InlineData("POST", "/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000/credit")]
+    [InlineData("DELETE", "/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000")]
+    [InlineData("PUT", "/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000")]
+    [InlineData("GET", "/api/v1/accounts/5a1f2c3e-0000-0000-0000-000000000000/debit")]
+    public async Task Money_movement_and_other_unlisted_wallet_operations_are_not_reachable_through_the_gateway(string method, string path)
+    {
+        // Debit is for the Payment service, which calls Wallet directly. Even an authenticated user must not be
+        // able to remove money from an account except by capturing a payment, so the gateway simply has no route.
+        var response = await _host.CreateClient(GatewayTestHost.Token()).SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+
+        // 404 where no route matches the path at all, 405 where the path is routed but not for that method.
+        Assert.True(response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, $"got {response.StatusCode}");
+        Assert.Empty(_host.Stubs["wallet"].Received);
     }
 
     [Fact]

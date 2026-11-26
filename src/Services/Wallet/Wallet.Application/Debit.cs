@@ -42,7 +42,7 @@ public class DebitCommandHandler
 
         var account = await _accounts.GetByIdAsync(command.AccountId, cancellationToken);
         if (account is null)
-            return Result<decimal>.Failure("Account not found.");
+            return Result<decimal>.Failure(WalletErrors.AccountNotFound);
 
         var balance = await _accounts.GetBalanceAsync(command.AccountId, cancellationToken);
 
@@ -55,7 +55,7 @@ public class DebitCommandHandler
             // balance, not just once up front - a concurrent debit that commits
             // between attempts can legitimately turn a once-fine request into an
             // insufficient-funds failure.
-            currentBalance => currentBalance < command.Amount ? Result<decimal>.Failure("Insufficient funds.") : null,
+            currentBalance => currentBalance < command.Amount ? Result<decimal>.Failure(WalletErrors.InsufficientFunds) : null,
             cancellationToken);
     }
 }

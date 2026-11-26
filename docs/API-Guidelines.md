@@ -24,7 +24,7 @@ Every non-2xx response (across all services and the Gateway) is a Problem Detail
   "title": "Insufficient balance",
   "status": 409,
   "detail": "Account 3f2a... has insufficient balance for a debit of 50.00 USD.",
-  "instance": "/api/v1/wallet/accounts/3f2a.../debit",
+  "instance": "/api/v1/accounts/3f2a.../debit",
   "traceId": "00-4bf92f...-00f067aa...-01"
 }
 ```

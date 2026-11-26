@@ -42,7 +42,7 @@ public class CreditCommandHandler
 
         var account = await _accounts.GetByIdAsync(command.AccountId, cancellationToken);
         if (account is null)
-            return Result<decimal>.Failure("Account not found.");
+            return Result<decimal>.Failure(WalletErrors.AccountNotFound);
 
         // No upper bound to check - unlike Debit, a credit can never overdraw an
         // account, so there's nothing here analogous to the insufficient-funds guard.

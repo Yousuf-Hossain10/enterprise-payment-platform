@@ -87,22 +87,68 @@ public class CapturePaymentCommandHandlerTests
         await payments.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
     }
 
-    [Fact]
-    public async Task Fails_WithoutSaving_WhenPaymentIsNotInCreatedStatus()
+    [Theory]
+    [InlineData(PaymentStatus.Captured)]
+    [InlineData(PaymentStatus.Settled)]
+    [InlineData(PaymentStatus.Refunded)]
+    public async Task Replaying_a_capture_of_an_already_captured_payment_succeeds_without_touching_the_wallet(PaymentStatus status)
     {
         var paymentId = Guid.NewGuid();
-        var accountId = Guid.NewGuid();
         var sut = CreateSut(out var payments, out var walletClient);
-        var payment = SamplePayment(paymentId, accountId, 40m);
+        var payment = SamplePayment(paymentId, Guid.NewGuid(), 40m);
         payment.MarkAuthorized();
         payment.MarkCaptured();
+        if (status is PaymentStatus.Settled or PaymentStatus.Refunded)
+            payment.MarkSettled();
+        if (status == PaymentStatus.Refunded)
+            payment.MarkRefunded();
+        payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(payment);
+
+        var result = await sut.HandleAsync(
+            new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
+
+        // A retried capture (dropped response, double click) must report the same outcome, not an error.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(status, result.Value!.Status);
+        await walletClient.DidNotReceiveWithAnyArgs().DebitAsync(
+            default, default, default!, default!, default, default);
+        await payments.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Replaying_a_capture_of_an_already_failed_payment_repeats_the_failure_reason_without_touching_the_wallet()
+    {
+        var paymentId = Guid.NewGuid();
+        var sut = CreateSut(out var payments, out var walletClient);
+        var payment = SamplePayment(paymentId, Guid.NewGuid(), 40m);
+        payment.MarkAuthorized();
+        payment.MarkFailed("Insufficient funds.");
         payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(payment);
 
         var result = await sut.HandleAsync(
             new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Equal(PaymentStatus.Captured, payment.Status);
+        Assert.Equal("Insufficient funds.", result.Error);
+        await walletClient.DidNotReceiveWithAnyArgs().DebitAsync(
+            default, default, default!, default!, default, default);
+        await payments.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Fails_WithoutSaving_WhenPaymentIsInAStateFromWhichItCannotBeAuthorized()
+    {
+        var paymentId = Guid.NewGuid();
+        var sut = CreateSut(out var payments, out var walletClient);
+        var payment = SamplePayment(paymentId, Guid.NewGuid(), 40m);
+        payment.MarkAuthorized(); // Authorized -> Authorized is not a legal transition
+        payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(payment);
+
+        var result = await sut.HandleAsync(
+            new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(PaymentStatus.Authorized, payment.Status);
         await walletClient.DidNotReceiveWithAnyArgs().DebitAsync(
             default, default, default!, default!, default, default);
         await payments.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);

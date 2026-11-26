@@ -81,7 +81,9 @@ namespace Wallet.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerId");
+                    b.HasIndex("OwnerId", "Currency")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Accounts_OwnerId_Currency");
 
                     b.ToTable("Accounts", (string)null);
                 });

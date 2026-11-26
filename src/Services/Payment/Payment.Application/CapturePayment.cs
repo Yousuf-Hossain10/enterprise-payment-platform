@@ -51,6 +51,15 @@ public class CapturePaymentCommandHandler
         if (payment is null)
             return Result<Payment.Domain.Payment>.Failure("Payment not found.");
 
+        // Replay: capture is a financial write, so repeating it (a client retry after a dropped response,
+        // a double click) must give the same outcome rather than an error about an illegal transition.
+        // A payment that already got past capture reports success; one that already failed reports the
+        // reason it failed. Neither touches the wallet again.
+        if (payment.Status is PaymentStatus.Captured or PaymentStatus.Settled or PaymentStatus.Refunded)
+            return Result<Payment.Domain.Payment>.Success(payment);
+        if (payment.Status == PaymentStatus.Failed)
+            return Result<Payment.Domain.Payment>.Failure(payment.FailureReason ?? "The payment failed.");
+
         try
         {
             payment.MarkAuthorized();

@@ -1,3 +1,5 @@
+using Npgsql;
+using Wallet.Infrastructure.Configurations;
 using BuildingBlocks.Common;
 using System.Text.Json;
 using BuildingBlocks.Messaging;
@@ -29,6 +31,17 @@ public class AccountRepository : IAccountRepository
 
     public void AddLedgerEntry(LedgerEntry entry) => _db.LedgerEntries.Add(entry);
 
+    public async Task<IReadOnlyList<Account>> GetByOwnerAsync(Guid ownerId, CancellationToken cancellationToken) =>
+        await _db.Accounts.AsNoTracking()
+            .Where(a => a.OwnerId == ownerId)
+            .OrderBy(a => a.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+    public Task<Account?> GetByOwnerAndCurrencyAsync(Guid ownerId, string currency, CancellationToken cancellationToken) =>
+        _db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.OwnerId == ownerId && a.Currency == currency, cancellationToken);
+
+    public void AddAccount(Account account) => _db.Accounts.Add(account);
+
     public void EnqueueEvent(string type, object payload) => _db.OutboxMessages.Add(new OutboxMessage
     {
         Id = Guid.NewGuid(),
@@ -47,6 +60,14 @@ public class AccountRepository : IAccountRepository
         catch (DbUpdateConcurrencyException ex)
         {
             throw new ConcurrencyConflictException("The account was modified concurrently.", ex);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
+            && pg.ConstraintName == AccountConfiguration.OwnerCurrencyIndexName)
+        {
+            // Only THIS unique index is translated: the ledger's idempotency-key index has its own
+            // (pre-checked) handling and must keep surfacing as it always has.
+            throw new DuplicateAccountException("The owner already has an account in this currency.", ex);
         }
     }
 

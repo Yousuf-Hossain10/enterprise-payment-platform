@@ -1,6 +1,7 @@
 using BuildingBlocks.Common;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Observability;
+using BuildingBlocks.Security;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Wallet.Application;
@@ -22,15 +23,26 @@ builder.Services.AddScoped<IValidator<CreditCommand>, CreditCommandValidator>();
 builder.Services.AddScoped<DebitCommandHandler>();
 builder.Services.AddScoped<CreditCommandHandler>();
 
+// The HTTP surface (AccountsController): open/list/read/fund the caller's own accounts, and the
+// owner-checked debit Payment calls. Ownership comes from the validated JWT's subject.
+builder.Services.AddScoped<IValidator<OpenAccountCommand>, OpenAccountCommandValidator>();
+builder.Services.AddScoped<IValidator<FundAccountCommand>, FundAccountCommandValidator>();
+builder.Services.AddScoped<OpenAccountCommandHandler>();
+builder.Services.AddScoped<GetAccountsQueryHandler>();
+builder.Services.AddScoped<GetAccountQueryHandler>();
+builder.Services.AddScoped<FundAccountCommandHandler>();
+builder.Services.AddScoped<DebitOwnedAccountCommandHandler>();
+
+builder.Services.AddPlatformJwtAuthentication();
+
 builder.Services.AddScoped<IReconciliationRepository, ReconciliationRepository>();
 builder.Services.AddScoped<GetReconciliationReportQueryHandler>();
 
 // Outbox dispatch - WalletDebited/WalletCredited events written by
 // AccountRepository.EnqueueEvent (same transaction as the ledger write) are picked
 // up by the background dispatcher registered here and published to RabbitMQ.
-// No HTTP endpoints are wired yet (see AuthController-equivalent note in
-// Debit.cs/Credit.cs) - the dispatcher runs regardless, since it operates purely
-// off what's already durably written to WalletDb.
+// The dispatcher runs independently of HTTP: it operates purely off what's already
+// durably written to WalletDb.
 builder.Services.AddOutboxDispatcher();
 builder.Services.AddScoped<IOutboxStore, WalletOutboxStore>();
 
@@ -56,6 +68,7 @@ app.UseHttpsRedirection();
 app.UseCorrelationId();
 app.UseProblemDetailsExceptionHandler();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -63,3 +76,6 @@ app.MapPlatformHealthChecks();
 app.UseOpenTelemetryPrometheusScrapingEndpoint();
 
 app.Run();
+
+// Exposes the entry point to WebApplicationFactory-based tests.
+public partial class Program;

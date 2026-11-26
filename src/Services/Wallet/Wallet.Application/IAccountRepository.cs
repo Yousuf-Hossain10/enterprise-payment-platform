@@ -6,6 +6,13 @@ public interface IAccountRepository
 {
     Task<Account?> GetByIdAsync(Guid accountId, CancellationToken cancellationToken);
 
+    /// <summary>All accounts the owner holds, oldest first.</summary>
+    Task<IReadOnlyList<Account>> GetByOwnerAsync(Guid ownerId, CancellationToken cancellationToken);
+
+    Task<Account?> GetByOwnerAndCurrencyAsync(Guid ownerId, string currency, CancellationToken cancellationToken);
+
+    void AddAccount(Account account);
+
     /// <summary>Sums LedgerEntries for the account - there is no stored balance column.</summary>
     Task<decimal> GetBalanceAsync(Guid accountId, CancellationToken cancellationToken);
 

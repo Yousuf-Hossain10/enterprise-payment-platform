@@ -18,11 +18,16 @@ public class PaymentsController : ControllerBase
 {
     private readonly CreatePaymentCommandHandler _createHandler;
     private readonly GetPaymentByIdQueryHandler _getByIdHandler;
+    private readonly CapturePaymentCommandHandler _captureHandler;
 
-    public PaymentsController(CreatePaymentCommandHandler createHandler, GetPaymentByIdQueryHandler getByIdHandler)
+    public PaymentsController(
+        CreatePaymentCommandHandler createHandler,
+        GetPaymentByIdQueryHandler getByIdHandler,
+        CapturePaymentCommandHandler captureHandler)
     {
         _createHandler = createHandler;
         _getByIdHandler = getByIdHandler;
+        _captureHandler = captureHandler;
     }
 
     /// <summary>
@@ -62,6 +67,58 @@ public class PaymentsController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = response.Id }, response);
     }
 
+    /// <summary>
+    /// Captures a payment: debits the payer's wallet and settles the payment. The caller's own bearer token is
+    /// forwarded to the Wallet service, so the debit is authorised as the paying user - Wallet enforces that
+    /// they own the account being debited. Requires an Idempotency-Key (it is the wallet debit's key, so a
+    /// retried capture never debits twice); repeating a capture returns the same outcome. A wallet refusal
+    /// (insufficient funds, someone else's account) is a 422 and leaves the payment Failed.
+    /// </summary>
+    [HttpPost("{id:guid}/capture")]
+    [ProducesResponseType(typeof(PaymentResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Capture(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            ModelState.AddModelError("Idempotency-Key", "The Idempotency-Key header is required.");
+            return ValidationProblem(ModelState);
+        }
+
+        var result = await _captureHandler.HandleAsync(
+            new CapturePaymentCommand(id, idempotencyKey, BearerTokenOf(Request)), cancellationToken);
+
+        if (result.IsSuccess)
+            return Ok(PaymentResponse.From(result.Value!));
+
+        if (result.Error == "Payment not found.")
+        {
+            return Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Payment not found",
+                detail: result.Error,
+                instance: HttpContext.Request.Path);
+        }
+
+        return Problem(
+            statusCode: StatusCodes.Status422UnprocessableEntity,
+            title: "Payment could not be captured",
+            detail: result.Error,
+            instance: HttpContext.Request.Path);
+    }
+
+    private static string? BearerTokenOf(HttpRequest request)
+    {
+        const string prefix = "Bearer ";
+        var header = request.Headers.Authorization.ToString();
+        return header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? header[prefix.Length..] : null;
+    }
+
     /// <summary>Reads a payment by id. No idempotency key required - a plain read has no side effects.</summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(PaymentResponse), StatusCodes.Status200OK)]
@@ -87,9 +144,10 @@ public class PaymentsController : ControllerBase
 
 public record CreatePaymentRequest(Guid AccountId, decimal Amount, string Reference);
 
-public record PaymentResponse(Guid Id, Guid AccountId, decimal Amount, string Reference, string Status, DateTime CreatedAtUtc)
+public record PaymentResponse(
+    Guid Id, Guid AccountId, decimal Amount, string Reference, string Status, DateTime CreatedAtUtc, string? FailureReason)
 {
     public static PaymentResponse From(Payment.Domain.Payment payment) => new(
         payment.Id, payment.AccountId, payment.Amount, payment.Reference,
-        payment.Status.ToString(), payment.CreatedAtUtc);
+        payment.Status.ToString(), payment.CreatedAtUtc, payment.FailureReason);
 }

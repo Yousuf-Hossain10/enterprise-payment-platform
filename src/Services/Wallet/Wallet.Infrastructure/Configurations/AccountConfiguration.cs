@@ -6,13 +6,18 @@ namespace Wallet.Infrastructure.Configurations;
 
 public class AccountConfiguration : IEntityTypeConfiguration<Account>
 {
+    public const string OwnerCurrencyIndexName = "IX_Accounts_OwnerId_Currency";
+
     public void Configure(EntityTypeBuilder<Account> builder)
     {
         builder.ToTable("Accounts");
         builder.HasKey(a => a.Id);
 
         builder.Property(a => a.OwnerId).IsRequired();
-        builder.HasIndex(a => a.OwnerId);
+
+        // An owner has at most one account per currency. Backs OpenAccountCommandHandler's idempotent open;
+        // the (OwnerId, Currency) index also serves the "my accounts" lookup, so no separate OwnerId index.
+        builder.HasIndex(a => new { a.OwnerId, a.Currency }).IsUnique().HasDatabaseName(OwnerCurrencyIndexName);
 
         builder.Property(a => a.Currency).IsRequired().HasMaxLength(3);
 
