@@ -1,0 +1,122 @@
+name: compose
+
+# Two things, in order:
+#
+#   validate  every environment's merged Compose configuration renders, a missing secret stops the stack from
+#             rendering at all, and the environments differ only in tag, limits, log level and published ports
+#             (scripts/check-environment-parity.sh). Fast - no containers.
+#   stack     the whole platform comes up from a clean checkout with `cp .env.example .env && docker compose up`, and
+#             then the same proofs a developer runs: the end-to-end smoke test (register -> fund -> pay -> capture ->
+#             notification, audit, no dead letters, network isolation), the database privilege model, and a backup
+#             that is restored into a scratch instance and verified (row counts and the audit hash chain).
+#
+# `compose` is the single status check branch protection requires.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: compose-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      IMAGE_TAG: ci-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: With no .env the stack must refuse to render (no secret has a default in the Compose file)
+        run: |
+          rm -f .env
+          if docker compose config --quiet 2>"$RUNNER_TEMP/no-env.txt"; then
+            echo "::error::docker compose rendered without a .env - a secret has a default"; exit 1
+          fi
+          cat "$RUNNER_TEMP/no-env.txt"
+
+      - name: Every environment renders
+        run: |
+          cp .env.example .env
+          # COMPOSE_FILE in .env is only the developer default; each environment is selected explicitly here.
+          for env in dev staging prod; do
+            echo "==> $env"
+            COMPOSE_FILE="docker-compose.yml:deploy/compose/$env.yml" docker compose config --quiet
+          done
+
+      - name: Staging and prod refuse to render without an image tag
+        run: |
+          for env in staging prod; do
+            if env -u IMAGE_TAG COMPOSE_FILE="docker-compose.yml:deploy/compose/$env.yml" docker compose config --quiet 2>/dev/null; then
+              echo "::error::$env rendered without IMAGE_TAG - an unpinned deployment is possible"; exit 1
+            fi
+          done
+
+      - name: Environments differ only in tag, limits, log level, log rotation and published ports
+        run: bash scripts/check-environment-parity.sh
+
+  stack:
+    name: full stack and smoke test
+    needs: [validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configuration (the committed local-dev values)
+        run: cp .env.example .env
+
+      # Builds every image, runs the migration job as the database owner, starts everything, and waits for every
+      # health check. A plain `up` from a clean checkout is the claim being tested.
+      - name: Start the full stack
+        run: docker compose up -d --build --wait
+
+      - name: Smoke test (journey, asynchronous half, network isolation)
+        run: bash scripts/smoke-test.sh
+
+      - name: Database privilege model
+        run: bash scripts/verify-database-roles.sh
+
+      # The smoke test just created real data, so this backup is not empty.
+      - name: Backup, then restore into a scratch instance and verify
+        run: |
+          bash scripts/backup-postgres.sh "$RUNNER_TEMP/backup"
+          bash scripts/restore-verify.sh "$RUNNER_TEMP/backup"
+
+      - name: Collect container logs
+        if: failure()
+        run: docker compose logs --no-color --timestamps > "$RUNNER_TEMP/compose.log" 2>&1 || true
+
+      - name: Upload container logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: ${{ runner.temp }}/compose.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  compose:
+    name: compose
+    if: always()
+    needs: [validate, stack]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require validation and the full-stack run to have passed
+        run: |
+          echo "validate: ${{ needs.validate.result }}"
+          echo "stack:    ${{ needs.stack.result }}"
+          [ "${{ needs.validate.result }}" = "success" ] && [ "${{ needs.stack.result }}" = "success" ]
