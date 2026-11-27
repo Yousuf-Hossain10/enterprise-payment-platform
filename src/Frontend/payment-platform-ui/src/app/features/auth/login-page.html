@@ -42,3 +42,7 @@
 
   <button type="submit" [disabled]="pending()">{{ pending() ? 'Signing in…' : 'Sign in' }}</button>
 </form>
+
+<p class="alt">
+  New here? <a routerLink="/register" [queryParams]="returnUrl() ? { returnUrl: returnUrl() } : null">Create an account</a>
+</p>

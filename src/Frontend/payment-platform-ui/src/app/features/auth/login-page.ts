@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../core/auth/auth.service';
+import { safeReturnUrl } from '../../core/auth/return-url';
 import { messageFromError } from '../../core/problem-details';
 
 @Component({
   selector: 'app-login-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './login-page.html',
   styleUrl: './login-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,14 +56,7 @@ export class LoginPage implements OnInit {
     });
   }
 
-  /**
-   * The post-login destination, restricted to a path within this app. A `returnUrl` of `https://evil.example`
-   * or `//evil.example` would turn the sign-in page into an open redirect (a phishing aid), so anything that
-   * is not a same-origin absolute path falls back to the wallet.
-   */
-  private destination(): string {
-    const target = this.returnUrl();
-    const isLocalPath = !!target && target.startsWith('/') && !target.startsWith('//') && !target.includes('\\');
-    return isLocalPath ? target : '/wallet';
+  protected destination(): string {
+    return safeReturnUrl(this.returnUrl());
   }
 }

@@ -17,6 +17,7 @@ describe('AppTitleStrategy', () => {
 
   it.each([
     ['/login', 'Sign in - Payment Platform'],
+    ['/register', 'Create an account - Payment Platform'],
     ['/wallet', 'Wallet - Payment Platform'],
     ['/payments', 'Payments - Payment Platform'],
     ['/missing', 'Page not found - Payment Platform'],

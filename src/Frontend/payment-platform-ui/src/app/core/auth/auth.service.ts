@@ -48,6 +48,11 @@ export class AuthService {
 
   private inFlightRefresh: Observable<string> | null = null;
 
+  /** Creates an account. Does not sign in - the caller decides (the register page signs in straight after). */
+  register(email: string, password: string): Observable<void> {
+    return this.http.post<unknown>(`${this.baseUrl}/auth/register`, { email, password }).pipe(map(() => undefined));
+  }
+
   login(email: string, password: string): Observable<void> {
     return this.http
       .post<TokenResponse>(`${this.baseUrl}/auth/login`, { email, password })

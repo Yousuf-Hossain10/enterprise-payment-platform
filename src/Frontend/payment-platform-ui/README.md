@@ -21,7 +21,7 @@ npm test           # Vitest, once:  npx ng test --watch=false
 - **Sign-in** (`/login`) posts to `/api/v1/auth/login` through the gateway. The access token is held in memory (`AuthService`), never stored; the rotating refresh token is kept in `sessionStorage` (`TokenStorage`) so a reload keeps the session. The reasoning, and the stronger cookie-session alternative, are in `docs/Security-Model.md` section 2.
 - **`authInterceptor`** attaches the token to calls under `/api/v1` only, and on a 401 refreshes and retries **once**. Concurrent 401s share a single refresh — refresh tokens rotate on use, so a second parallel refresh would be rejected and sign the user out. A refresh the server rejects ends the session; a transient failure (network, 502) does not.
 - **`authGuard`** keeps signed-out users off `/wallet` and `/payments` and returns them to where they were going after sign-in. It is a convenience, not security: the gateway and services enforce authentication for real.
-- `returnUrl` is restricted to same-origin paths (open-redirect protection).
+- **Registration** (`/register`) creates the account and signs the user straight in. `returnUrl` is restricted to same-origin paths by one shared helper (`core/auth/return-url.ts`) used by both pages (open-redirect protection).
 
 ## Wallet and payments
 

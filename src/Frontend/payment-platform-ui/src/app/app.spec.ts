@@ -143,6 +143,7 @@ describe('routes', () => {
   it.each([
     ['/wallet', 'Wallet'],
     ['/payments', 'Payments'],
+    ['/register', 'Create an account'],
     ['/nowhere/at/all', 'Page not found'],
   ])('%s renders its page heading "%s" for a signed-in user', async (url, heading) => {
     const harness = await visit(url, true);

@@ -15,6 +15,10 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'wallet' },
   { path: 'login', loadChildren: () => import('./features/auth/auth.routes').then((m) => m.AUTH_ROUTES) },
   {
+    path: 'register',
+    loadChildren: () => import('./features/auth/register.routes').then((m) => m.REGISTER_ROUTES),
+  },
+  {
     path: 'wallet',
     canActivate: [authGuard],
     loadChildren: () => import('./features/wallet/wallet.routes').then((m) => m.WALLET_ROUTES),

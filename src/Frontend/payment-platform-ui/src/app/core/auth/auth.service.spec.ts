@@ -30,6 +30,29 @@ describe('AuthService', () => {
 
   afterEach(() => http.verify());
 
+  describe('register', () => {
+    it('posts the new account details and does not sign in by itself', async () => {
+      const done = firstValueFrom(auth.register('ada@example.com', 'a-long-enough-password'));
+
+      const request = http.expectOne('/api/v1/auth/register');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ email: 'ada@example.com', password: 'a-long-enough-password' });
+      request.flush({ id: 'u1' }, { status: 201, statusText: 'Created' });
+      await done;
+
+      expect(auth.isAuthenticated()).toBe(false);
+      expect(storage.read()).toBeNull();
+    });
+
+    it('surfaces a refusal (email already registered) to the caller', async () => {
+      const done = firstValueFrom(auth.register('ada@example.com', 'pw')).catch((e: unknown) => e);
+
+      http.expectOne('/api/v1/auth/register').flush({ title: 'Registration failed' }, { status: 409, statusText: 'Conflict' });
+
+      expect(await done).toBeInstanceOf(HttpErrorResponse);
+    });
+  });
+
   describe('login', () => {
     it('signs in: holds the access token in memory and persists only the refresh token', async () => {
       const access = fakeJwt({ email: 'ada@example.com' });
