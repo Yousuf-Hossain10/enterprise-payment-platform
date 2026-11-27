@@ -21,6 +21,16 @@ x-dotnet-build: &dotnet-build
 # Settings shared by every .NET service. Values come from .env (see .env.example); they override the matching keys in
 # each service's appsettings.json (ConfigurationKey__Section maps to Section:Key), so no secret lives in this file.
 x-dotnet-service: &dotnet-service
+  # Come back after a crash or a Docker restart, but stay down after an explicit `docker compose stop`.
+  restart: unless-stopped
+  # A ceiling, not a reservation: one runaway service must not starve the rest (or the host). Measured idle use is
+  # 35-70 MB per service (Identity peaks near 200 MB while hashing passwords), so 384 MB leaves headroom for load;
+  # the .NET GC reads the container limit and sizes its heap to it. 1 CPU stops a spinning service taking the machine.
+  deploy:
+    resources:
+      limits:
+        cpus: "1.0"
+        memory: 384M
   environment: &dotnet-environment
     ASPNETCORE_ENVIRONMENT: Production
     Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required - copy .env.example to .env}
@@ -32,6 +42,12 @@ x-rabbitmq-environment: &rabbitmq-environment
 
 services:
   postgres:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required - copy .env.example to .env}
@@ -51,6 +67,12 @@ services:
       retries: 10
 
   rabbitmq:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
     image: rabbitmq:3.13-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER is required - copy .env.example to .env}
@@ -68,6 +90,12 @@ services:
       retries: 10
 
   redis:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
     image: redis:7-alpine
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - copy .env.example to .env}
@@ -86,6 +114,12 @@ services:
   # Scrapes RabbitMQ and evaluates the dead-letter-queue alert
   # (infra/prometheus/alerts/rabbitmq-dlq.yml). UI: http://localhost:39090/alerts
   prometheus:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
     image: prom/prometheus:v2.55.1
     ports:
       - "${PROMETHEUS_HOST_PORT:-39090}:9090"
@@ -214,6 +248,12 @@ services:
 
   # The Angular app plus the /api proxy to the gateway. The only service published to the host: http://localhost:4200
   frontend:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 64M
     image: payment-platform/frontend:local
     build:
       context: .
