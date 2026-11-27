@@ -1,0 +1,124 @@
+name: dotnet
+
+# Build and test every .NET project. A warning is a failure (--warnaserror), so the PR checklist's "no compiler
+# warnings" item enforces itself.
+#
+# Tests run one project per runner (a matrix), not all together on one machine. Several suites start real Postgres and
+# RabbitMQ containers (Testcontainers) and are timing-sensitive; run side by side on one host they were observed to fail
+# under load (4 of ~400 tests, all passing alone), so each gets a machine to itself. `dotnet` is the single check that
+# branch protection requires - it passes only if the build and every test project passed.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same PR makes the older run pointless.
+concurrency:
+  group: dotnet-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # One MSBuild node, no reuse: reusable worker nodes left behind by a build are known to wedge later builds.
+  MSBUILDDISABLENODEREUSE: 1
+
+jobs:
+  build:
+    name: build (warnings are errors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          # global.json pins the SDK, so CI builds with the version developers do.
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - run: dotnet restore PaymentPlatform.sln
+
+      # --no-incremental: a fresh compile of everything, so a warning cannot hide behind an up-to-date build output.
+      - run: dotnet build PaymentPlatform.sln --no-restore --no-incremental -c Release --warnaserror
+
+  test:
+    name: test ${{ matrix.project.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # One failing project must not hide the results of the others.
+      fail-fast: false
+      matrix:
+        project:
+          - { name: common,       path: src/BuildingBlocks/BuildingBlocks.Common.Tests }
+          - { name: messaging,    path: src/BuildingBlocks/BuildingBlocks.Messaging.Tests }
+          - { name: observability, path: src/BuildingBlocks/BuildingBlocks.Observability.Tests }
+          - { name: security,     path: src/BuildingBlocks/BuildingBlocks.Security.Tests }
+          - { name: gateway,      path: src/Gateway/Gateway.Tests }
+          - { name: identity,     path: src/Services/Identity/Identity.Tests }
+          - { name: wallet,       path: src/Services/Wallet/Wallet.Tests }
+          - { name: payment,      path: src/Services/Payment/Payment.Tests }
+          - { name: notification, path: src/Services/Notification/Notification.Tests }
+          - { name: audit,        path: src/Services/Audit/Audit.Tests }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # Testcontainers needs a Docker daemon (present on GitHub-hosted Ubuntu runners). Pull the images up front so a
+      # slow first pull is not charged to whichever test happens to start the container.
+      - name: Pre-pull container images used by tests
+        run: |
+          docker pull postgres:16-alpine
+          docker pull rabbitmq:3.13-management-alpine
+
+      - name: Test
+        run: >
+          dotnet test "${{ matrix.project.path }}"
+          -c Release --warnaserror
+          --logger "trx;LogFileName=${{ matrix.project.name }}.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory "$RUNNER_TEMP/results"
+          --blame-hang-timeout 10m
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.project.name }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  # The one status check branch protection requires. `if: always()` so it reports a failure instead of being skipped
+  # when something upstream failed (a skipped required check can be mistaken for a pass).
+  dotnet:
+    name: dotnet
+    if: always()
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require build and every test project to have passed
+        run: |
+          echo "build: ${{ needs.build.result }}"
+          echo "test:  ${{ needs.test.result }}"
+          [ "${{ needs.build.result }}" = "success" ] && [ "${{ needs.test.result }}" = "success" ]
