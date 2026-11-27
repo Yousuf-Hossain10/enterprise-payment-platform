@@ -22,9 +22,14 @@ public sealed class RabbitMqMessagePublisher : IMessagePublisher, IAsyncDisposab
         _options = options.Value;
     }
 
-    public async Task PublishAsync(Guid messageId, string type, string payload, string? correlationId, CancellationToken cancellationToken)
+    public async Task PublishAsync(Guid messageId, string type, string payload, string? correlationId, string? traceParent, CancellationToken cancellationToken)
     {
         var channel = await GetChannelAsync(cancellationToken);
+
+        // A producer span, child of the request that enqueued the event; its context is what travels in the header. With no
+        // listener (tracing off) there is no span, and the stored context is forwarded unchanged so the chain is not broken.
+        using var activity = MessagingTelemetry.StartPublish(_options.ExchangeName, type, messageId, traceParent);
+        var outgoingTraceParent = activity?.Id ?? traceParent;
 
         var body = Encoding.UTF8.GetBytes(payload);
         var properties = new BasicProperties
@@ -32,7 +37,10 @@ public sealed class RabbitMqMessagePublisher : IMessagePublisher, IAsyncDisposab
             Persistent = true,
             Type = type,
             MessageId = messageId.ToString(),
-            CorrelationId = correlationId
+            CorrelationId = correlationId,
+            Headers = outgoingTraceParent is null
+                ? null
+                : new Dictionary<string, object?> { [MessagingTelemetry.TraceParentHeader] = outgoingTraceParent }
         };
 
         await channel.BasicPublishAsync(

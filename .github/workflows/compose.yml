@@ -90,6 +90,11 @@ jobs:
       - name: Log correlation across services
         run: bash scripts/verify-log-correlation.sh
 
+      # One trace, fetched from Tempo by id, must span the gateway, Payment, Wallet and - across RabbitMQ - Notification and
+      # Audit, as a connected tree of spans.
+      - name: End-to-end trace across the payment flow
+        run: bash scripts/verify-trace.sh
+
       # The smoke test just created real data, so this backup is not empty.
       - name: Backup, then restore into a scratch instance and verify
         run: |

@@ -25,6 +25,8 @@ public static class OpenTelemetryServiceCollectionExtensions
                 // to look at; left in, they would be most of the traces and bury the real ones.
                 .AddAspNetCoreInstrumentation(options => options.Filter = context => !IsInfrastructureRequest(context.Request.Path))
                 .AddHttpClientInstrumentation()
+                // Producer and consumer spans for RabbitMQ (BuildingBlocks.Messaging.MessagingTelemetry.SourceName).
+                .AddSource("BuildingBlocks.Messaging")
                 .AddNpgsql()
                 .AddOtlpExporter())
             .WithMetrics(metrics => metrics

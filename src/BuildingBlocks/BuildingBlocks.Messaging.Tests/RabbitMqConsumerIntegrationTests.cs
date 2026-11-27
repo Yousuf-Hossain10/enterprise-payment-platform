@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using BuildingBlocks.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,7 +83,7 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
         try
         {
             var messageId = Guid.NewGuid();
-            await publisher.PublishAsync(messageId, "TestEvent", "{\"hello\":\"world\"}", null, CancellationToken.None);
+            await publisher.PublishAsync(messageId, "TestEvent", "{\"hello\":\"world\"}", null, null, CancellationToken.None);
 
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (handler.Received.IsEmpty && DateTime.UtcNow < deadline)
@@ -130,9 +131,9 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
         await Task.Delay(1000);
         try
         {
-            await publisher.PublishAsync(Guid.NewGuid(), "UnwantedEvent", "{}", null, CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "UnwantedEvent", "{}", null, null, CancellationToken.None);
             var wantedId = Guid.NewGuid();
-            await publisher.PublishAsync(wantedId, "WantedEvent", "{}", null, CancellationToken.None);
+            await publisher.PublishAsync(wantedId, "WantedEvent", "{}", null, null, CancellationToken.None);
 
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (handler.Received.IsEmpty && DateTime.UtcNow < deadline)
@@ -181,8 +182,8 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
         await Task.Delay(1000);
         try
         {
-            await publisher.PublishAsync(Guid.NewGuid(), "CorrEvent", "{}", "corr-from-publisher", CancellationToken.None);
-            await publisher.PublishAsync(Guid.NewGuid(), "CorrEvent", "{}", null, CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "CorrEvent", "{}", "corr-from-publisher", null, CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "CorrEvent", "{}", null, null, CancellationToken.None);
 
             var deadline = DateTime.UtcNow.AddSeconds(15);
             while (handler.Seen.Count < 2 && DateTime.UtcNow < deadline)
@@ -194,6 +195,76 @@ public class RabbitMqConsumerIntegrationTests : IAsyncLifetime
             // message's value does not leak into it.
             Assert.Contains(null, handler.Seen);
             Assert.Null(CorrelationContext.Current);
+        }
+        finally
+        {
+            await consumer.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class TraceCapturingHandler : IEventHandler
+    {
+        public ConcurrentBag<(ActivityTraceId? TraceId, ActivityKind? Kind, ActivitySpanId? ParentSpanId)> Seen { get; } = [];
+
+        public Task HandleAsync(Guid messageId, string type, string payload, CancellationToken cancellationToken)
+        {
+            var activity = Activity.Current;
+            Seen.Add((activity?.TraceId, activity?.Kind, activity?.ParentSpanId));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task The_publishers_trace_continues_through_the_broker_into_the_handler()
+    {
+        // Spans only exist while something listens to the source; the platform's OpenTelemetry setup does in production.
+        var recorded = new ConcurrentBag<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == MessagingTelemetry.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = recorded.Add
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var rabbitMqOptions = BuildRabbitMqOptions();
+        await using var publisher = new RabbitMqMessagePublisher(rabbitMqOptions);
+        var handler = new TraceCapturingHandler();
+        await using var provider = new ServiceCollection().AddSingleton<IEventHandler>(handler).BuildServiceProvider();
+
+        var consumer = new RabbitMqConsumerBackgroundService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            rabbitMqOptions,
+            Options.Create(new RabbitMqConsumerOptions { QueueName = $"test-queue-{Guid.NewGuid():N}", RoutingKeys = ["TraceEvent"] }),
+            NullLogger<RabbitMqConsumerBackgroundService>.Instance);
+
+        await consumer.StartAsync(CancellationToken.None);
+        await Task.Delay(1000);
+        try
+        {
+            // The context of the request that caused the event, as stored on the outbox row when it was enqueued.
+            const string storedTraceParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+            await publisher.PublishAsync(Guid.NewGuid(), "TraceEvent", "{}", null, storedTraceParent, CancellationToken.None);
+            await publisher.PublishAsync(Guid.NewGuid(), "TraceEvent", "{}", null, null, CancellationToken.None);
+
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (handler.Seen.Count < 2 && DateTime.UtcNow < deadline)
+                await Task.Delay(100);
+            Assert.Equal(2, handler.Seen.Count);
+
+            // Same trace id on the far side of the broker, inside a consumer span.
+            var continued = Assert.Single(handler.Seen, s => s.TraceId?.ToHexString() == "4bf92f3577b34da6a3ce929d0e0e4736");
+            Assert.Equal(ActivityKind.Consumer, continued.Kind);
+
+            // The producer span is a child of the stored context, and the consumer span is a child of the producer span:
+            // a connected chain, not three unrelated spans that merely share an id.
+            var producer = Assert.Single(recorded, a => a.Kind == ActivityKind.Producer && a.TraceId.ToHexString() == "4bf92f3577b34da6a3ce929d0e0e4736");
+            Assert.Equal("00f067aa0ba902b7", producer.ParentSpanId.ToHexString());
+            Assert.Equal(producer.SpanId, continued.ParentSpanId);
+
+            // A message with no context starts its own trace rather than inheriting another message's.
+            var other = Assert.Single(handler.Seen, s => s.TraceId?.ToHexString() != "4bf92f3577b34da6a3ce929d0e0e4736");
+            Assert.Equal(ActivityKind.Consumer, other.Kind);
         }
         finally
         {

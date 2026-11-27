@@ -48,6 +48,7 @@ public class AccountRepository : IAccountRepository
         Type = type,
         Payload = JsonSerializer.Serialize(payload),
         CorrelationId = CorrelationContext.Current,
+        TraceParent = MessagingTelemetry.CurrentTraceParent(),
         OccurredAtUtc = DateTime.UtcNow
     });
 

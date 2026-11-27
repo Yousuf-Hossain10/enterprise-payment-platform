@@ -127,6 +127,13 @@ public sealed class RabbitMqConsumerBackgroundService : BackgroundService
         // Restore the publisher's correlation id for the duration of handling, so logs and any events
         // the handler enqueues in turn stay part of the same traceable request.
         using var correlation = CorrelationContext.Begin(ea.BasicProperties.CorrelationId);
+
+        // A consumer span continuing the publisher's trace (from the AMQP traceparent header): the handler's own spans - its
+        // database calls, any event it enqueues in turn - then belong to the trace that began at the gateway.
+        object? traceParentHeader = null;
+        ea.BasicProperties.Headers?.TryGetValue(MessagingTelemetry.TraceParentHeader, out traceParentHeader);
+        using var activity = MessagingTelemetry.StartProcess(
+            _consumerOptions.QueueName, type, messageId, MessagingTelemetry.HeaderAsString(traceParentHeader));
         using var scope = _scopeFactory.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredService<IEventHandler>();
 
@@ -146,6 +153,7 @@ public sealed class RabbitMqConsumerBackgroundService : BackgroundService
                         ex,
                         "Handling {EventType} message {MessageId} failed after {Attempts} attempts; dead-lettering to {DeadLetterQueue}.",
                         type, messageId, attempt, _consumerOptions.DeadLetterQueueName);
+                    activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
                     await _channel!.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
                     return;
                 }

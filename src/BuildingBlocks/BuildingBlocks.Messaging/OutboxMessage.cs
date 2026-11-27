@@ -18,6 +18,13 @@ public class OutboxMessage
     /// message so it survives the gap between the business transaction and the asynchronous dispatch.
     /// </summary>
     public string? CorrelationId { get; set; }
+
+    /// <summary>
+    /// The W3C traceparent of the activity that enqueued this event (<see cref="MessagingTelemetry.CurrentTraceParent"/>), so
+    /// the trace survives the gap between the business transaction and the asynchronous dispatch and carries on through
+    /// RabbitMQ to the consumers. Null when the event was raised outside any traced request.
+    /// </summary>
+    public string? TraceParent { get; set; }
     public DateTime OccurredAtUtc { get; set; }
     public DateTime? ProcessedAtUtc { get; set; }
 }

@@ -10,5 +10,9 @@ public interface IMessagePublisher
     /// which meant a consumer had no stable identifier to key a ProcessedEvents
     /// check on at all.
     /// </param>
-    Task PublishAsync(Guid messageId, string type, string payload, string? correlationId, CancellationToken cancellationToken);
+    /// <param name="traceParent">
+    /// The W3C traceparent of the request that caused the event, captured when it was enqueued (see
+    /// <see cref="MessagingTelemetry"/>); the published message continues that trace. Null when there was none.
+    /// </param>
+    Task PublishAsync(Guid messageId, string type, string payload, string? correlationId, string? traceParent, CancellationToken cancellationToken);
 }

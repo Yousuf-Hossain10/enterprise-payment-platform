@@ -26,6 +26,7 @@ public class PaymentRepository : IPaymentRepository
         Type = type,
         Payload = JsonSerializer.Serialize(payload),
         CorrelationId = CorrelationContext.Current,
+        TraceParent = MessagingTelemetry.CurrentTraceParent(),
         OccurredAtUtc = DateTime.UtcNow
     });
 
