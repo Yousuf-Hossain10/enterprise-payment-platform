@@ -14,3 +14,20 @@ scrape_configs:
       family: [queue_coarse_metrics]
     static_configs:
       - targets: ["rabbitmq:15692"]
+
+  # The six .NET services expose Prometheus metrics at /metrics on port 8080 (BuildingBlocks.Observability). The job name
+  # is the Compose service name, which is also what the Grafana RED dashboards filter on (job="<service>"). Prometheus
+  # reaches each one over that service's own `to-<service>` network (docker-compose.yml): the services themselves
+  # still cannot reach each other.
+  - job_name: identity-service
+    static_configs: [{ targets: ["identity-service:8080"] }]
+  - job_name: wallet-service
+    static_configs: [{ targets: ["wallet-service:8080"] }]
+  - job_name: payment-service
+    static_configs: [{ targets: ["payment-service:8080"] }]
+  - job_name: notification-service
+    static_configs: [{ targets: ["notification-service:8080"] }]
+  - job_name: audit-service
+    static_configs: [{ targets: ["audit-service:8080"] }]
+  - job_name: gateway
+    static_configs: [{ targets: ["gateway:8080"] }]

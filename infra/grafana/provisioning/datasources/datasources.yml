@@ -1,0 +1,14 @@
+# Data sources are provisioned from files, never clicked together in the UI: a fresh `docker compose up` gives a
+# Grafana that already works, and the configuration is reviewable. The uids are referenced by the dashboards.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s

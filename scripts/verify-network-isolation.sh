@@ -65,6 +65,22 @@ expect_blocked payment-service identity-service 8080
 expect_blocked identity-service rabbitmq 5672   # Identity has no messaging, so no route to the broker
 expect_blocked audit-service redis 6379
 
+echo "observability: Prometheus scrapes every service; Grafana reaches only Prometheus"
+for svc in identity-service wallet-service payment-service notification-service audit-service gateway; do
+  expect_reachable prometheus "$svc" 8080
+done
+expect_reachable prometheus rabbitmq 15692
+expect_blocked prometheus postgres 5432
+expect_blocked prometheus frontend 8080
+expect_reachable grafana prometheus 9090
+expect_blocked grafana postgres 5432
+expect_blocked grafana rabbitmq 5672
+for svc in identity-service wallet-service payment-service notification-service audit-service gateway; do
+  expect_blocked grafana "$svc" 8080
+done
+expect_blocked frontend prometheus 9090
+expect_blocked frontend grafana 3000
+
 echo "host: only the frontend serves traffic; infrastructure ports are loopback-only"
 # Output is discarded with a shell redirect, not `curl -o /dev/null`: with MSYS_NO_PATHCONV=1 (needed for docker paths on
 # Windows) Git Bash does not translate /dev/null for the native curl.exe, which then exits 23 and fails a healthy check.
@@ -80,7 +96,7 @@ for service in gateway identity-service wallet-service payment-service notificat
     echo "  ok    $service publishes no host port"
   fi
 done
-for service in postgres rabbitmq redis prometheus; do
+for service in postgres rabbitmq redis prometheus grafana; do
   bindings=$(docker compose ps --format '{{.Ports}}' "$service" | tr ',' '\n' | grep -- '->' | sed -E 's/^ +//' || true)
   if echo "$bindings" | grep -vq '^127\.0\.0\.1:' && [ -n "$bindings" ]; then
     echo "  FAIL  $service publishes a port beyond loopback: $bindings"; failed=1

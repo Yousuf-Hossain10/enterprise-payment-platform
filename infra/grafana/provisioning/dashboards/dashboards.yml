@@ -1,0 +1,14 @@
+apiVersion: 1
+
+providers:
+  - name: payment-platform
+    orgId: 1
+    type: file
+    # Edits made in the UI are not persisted back to the files, so the files stay the source of truth; to change a
+    # dashboard, change infra/grafana/generate_dashboards.py and regenerate.
+    allowUiUpdates: false
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: true

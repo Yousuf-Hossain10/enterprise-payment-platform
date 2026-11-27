@@ -74,6 +74,14 @@ Notes:
 - Log level is `Serilog__MinimumLevel__Default` (and the `Microsoft.AspNetCore` override) on the six .NET services. Note that the `Logging:LogLevel` section in each `appsettings.json` is **not** read by Serilog — the services log through `UsePlatformSerilog`, which reads `Serilog:*` — so it is these variables, not that section, that control verbosity.
 - Staging and prod refuse to start without `IMAGE_TAG` (`${IMAGE_TAG:?...}`), so an unpinned `latest`-style deployment cannot happen by omission. Images are tagged with the commit SHA by `scripts/build-images.sh`; pushing them to a registry arrives with Phase 14's release job.
 
+## Metrics and Dashboards (Phase 15)
+
+Prometheus scrapes the six .NET services (`/metrics` on port 8080, job name = Compose service name) and RabbitMQ every 15 s. Grafana (`http://localhost:33000` in dev; sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`; not published in prod) has its data source and dashboards **provisioned from files** in `infra/grafana/`, so a fresh `docker compose up` has working dashboards with nothing clicked together and the UI cannot silently drift from the repository (`allowUiUpdates: false`).
+
+**One RED dashboard per service** (`infra/grafana/dashboards/Services/`, folder *Services*): **R**ate (requests/s, by route and by status class), **E**rrors (5xx share, 5xx per second by route — the service's failures — with 4xx shown separately because those are the caller's mistakes), **D**uration (p50/p95/p99 from the request-duration histogram), plus saturation hints (in-flight requests, thread-pool queue, Kestrel connections, managed heap). Health probes and the metrics scrape are excluded so an idle service does not look busy. The six files are **generated from one template** (`python infra/grafana/generate_dashboards.py`) so they cannot drift and a change to what "RED" means is made once; the generated JSON is committed.
+
+**Network placement.** Prometheus joins each service's own `to-<service>` network (hub-and-spoke, like the gateway) so it can scrape without the services being able to reach each other; Grafana sits on a `dashboards` network shared with Prometheus alone. `scripts/verify-network-isolation.sh` proves it: Prometheus reaches every service and RabbitMQ's metrics port but not Postgres; Grafana reaches Prometheus and nothing else. (That check found a real gap while building this: Grafana first shared the `monitoring` network with RabbitMQ and could reach the broker — now fixed.)
+
 ## Operability Model (Phase 13)
 
 One table answers "how do we operate this, and what proves it works?" Every row is a script that can fail.
