@@ -79,6 +79,9 @@ namespace Payment.Infrastructure.Migrations
                     b.Property<DateTime>("LastModifiedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Reference")
                         .IsRequired()
                         .HasColumnType("text");
@@ -93,6 +96,8 @@ namespace Payment.Infrastructure.Migrations
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("OwnerId");
 
                     b.ToTable("Payments", (string)null);
                 });

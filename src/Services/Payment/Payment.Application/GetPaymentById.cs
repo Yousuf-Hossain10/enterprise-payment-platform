@@ -2,7 +2,7 @@ using BuildingBlocks.Common;
 
 namespace Payment.Application;
 
-public record GetPaymentByIdQuery(Guid PaymentId);
+public record GetPaymentByIdQuery(Guid PaymentId, Guid CallerId);
 
 public class GetPaymentByIdQueryHandler
 {
@@ -14,8 +14,9 @@ public class GetPaymentByIdQueryHandler
         GetPaymentByIdQuery query, CancellationToken cancellationToken)
     {
         var payment = await _payments.GetByIdAsync(query.PaymentId, cancellationToken);
-        return payment is null
-            ? Result<Payment.Domain.Payment>.Failure("Payment not found.")
+        // Someone else's payment is reported exactly like a missing one (see PaymentErrors.PaymentNotFound).
+        return payment is null || payment.OwnerId != query.CallerId
+            ? Result<Payment.Domain.Payment>.Failure(PaymentErrors.PaymentNotFound)
             : Result<Payment.Domain.Payment>.Success(payment);
     }
 }

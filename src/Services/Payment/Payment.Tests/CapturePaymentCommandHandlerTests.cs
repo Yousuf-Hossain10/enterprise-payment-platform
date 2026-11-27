@@ -18,6 +18,7 @@ public class CapturePaymentCommandHandlerTests
     private static Payment.Domain.Payment SamplePayment(Guid id, Guid accountId, decimal amount) => new()
     {
         Id = id,
+        OwnerId = TestData.Owner,
         AccountId = accountId,
         Amount = amount,
         Reference = "order-1",
@@ -38,7 +39,7 @@ public class CapturePaymentCommandHandlerTests
             .Returns(Result<decimal>.Success(60m));
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(paymentId, "idem-1", "token-1"), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, "idem-1", "token-1", TestData.Owner), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(PaymentStatus.Captured, result.Value!.Status);
@@ -60,7 +61,7 @@ public class CapturePaymentCommandHandlerTests
             .Returns(Result<decimal>.Failure("Insufficient funds."));
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(paymentId, "idem-1", BearerToken: null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, "idem-1", BearerToken: null, CallerId: TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("Insufficient funds.", result.Error);
@@ -79,7 +80,7 @@ public class CapturePaymentCommandHandlerTests
         payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns((Payment.Domain.Payment?)null);
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, "idem-1", null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         await walletClient.DidNotReceiveWithAnyArgs().DebitAsync(
@@ -105,7 +106,7 @@ public class CapturePaymentCommandHandlerTests
         payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(payment);
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, "idem-1", null, TestData.Owner), CancellationToken.None);
 
         // A retried capture (dropped response, double click) must report the same outcome, not an error.
         Assert.True(result.IsSuccess);
@@ -126,7 +127,7 @@ public class CapturePaymentCommandHandlerTests
         payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(payment);
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, "idem-1", null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("Insufficient funds.", result.Error);
@@ -145,7 +146,7 @@ public class CapturePaymentCommandHandlerTests
         payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(payment);
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(paymentId, "idem-1", null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, "idem-1", null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(PaymentStatus.Authorized, payment.Status);
@@ -162,7 +163,7 @@ public class CapturePaymentCommandHandlerTests
         var sut = CreateSut(out _, out _);
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(Guid.NewGuid(), idempotencyKey, null), CancellationToken.None);
+            new CapturePaymentCommand(Guid.NewGuid(), idempotencyKey, null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
     }
@@ -173,7 +174,34 @@ public class CapturePaymentCommandHandlerTests
         var sut = CreateSut(out _, out _);
 
         var result = await sut.HandleAsync(
-            new CapturePaymentCommand(Guid.Empty, "idem-1", null), CancellationToken.None);
+            new CapturePaymentCommand(Guid.Empty, "idem-1", null, TestData.Owner), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task Refuses_to_capture_another_users_payment_exactly_as_if_it_did_not_exist()
+    {
+        var paymentId = Guid.NewGuid();
+        var sut = CreateSut(out var payments, out var walletClient);
+        payments.GetByIdAsync(paymentId, Arg.Any<CancellationToken>()).Returns(SamplePayment(paymentId, Guid.NewGuid(), 40m));
+
+        var result = await sut.HandleAsync(
+            new CapturePaymentCommand(paymentId, "idem-1", "token", TestData.Stranger), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(PaymentErrors.PaymentNotFound, result.Error);
+        await walletClient.DidNotReceiveWithAnyArgs().DebitAsync(default, default, default!, default!, default, default);
+        await payments.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Rejects_a_command_with_no_caller()
+    {
+        var sut = CreateSut(out _, out _);
+
+        var result = await sut.HandleAsync(
+            new CapturePaymentCommand(Guid.NewGuid(), "idem-1", null, Guid.Empty), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
     }

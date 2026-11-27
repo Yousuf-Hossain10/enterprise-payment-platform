@@ -202,4 +202,68 @@ public class PaymentCaptureApiTests : IAsyncLifetime
         Assert.Equal("Insufficient funds.", (await JsonOf(replay)).GetProperty("detail").GetString());
         await _wallet.ReceivedWithAnyArgs(1).DebitAsync(default, default, default!, default!, default, default);
     }
+
+    // ---- ownership: a payment belongs to the person who created it ----
+
+    [Fact]
+    public async Task Another_user_cannot_read_a_payment_they_did_not_create_and_gets_the_same_answer_as_for_a_missing_one()
+    {
+        var (owner, _) = Authenticated();
+        var (stranger, _) = Authenticated();
+        var (id, _) = await CreatePaymentAsync(owner);
+
+        var forbidden = await stranger.GetAsync($"/api/v1/payments/{id}");
+        var missing = await stranger.GetAsync($"/api/v1/payments/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal((await JsonOf(missing)).GetProperty("detail").GetString(), (await JsonOf(forbidden)).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/payments/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_user_cannot_capture_a_payment_and_the_wallet_is_never_called()
+    {
+        var (owner, _) = Authenticated();
+        var (stranger, _) = Authenticated();
+        var (id, _) = await CreatePaymentAsync(owner);
+
+        var response = await stranger.SendAsync(PostWithKey($"/api/v1/payments/{id}/capture", "steal-1"));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await _wallet.DidNotReceiveWithAnyArgs().DebitAsync(default, default, default!, default!, default, default);
+        // The owner's payment is untouched: it is still capturable by them.
+        var stored = await JsonOf(await owner.GetAsync($"/api/v1/payments/{id}"));
+        Assert.Equal("Created", stored.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Reusing_someone_elses_idempotency_key_is_a_409_that_reveals_nothing_about_their_payment()
+    {
+        var (owner, _) = Authenticated();
+        var (stranger, _) = Authenticated();
+        var accountId = Guid.NewGuid();
+        var created = await owner.SendAsync(PostWithKey(
+            "/api/v1/payments", "shared-key", new { accountId, amount = 25m, reference = "owners-order" }));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var response = await stranger.SendAsync(PostWithKey(
+            "/api/v1/payments", "shared-key", new { accountId = Guid.NewGuid(), amount = 1m, reference = "mine" }));
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.DoesNotContain("owners-order", body);
+        Assert.DoesNotContain(accountId.ToString(), body);
+    }
+
+    [Fact]
+    public async Task The_owner_replaying_their_own_idempotency_key_gets_their_original_payment_back()
+    {
+        var (owner, _) = Authenticated();
+        var accountId = Guid.NewGuid();
+        var first = await owner.SendAsync(PostWithKey("/api/v1/payments", "k", new { accountId, amount = 25m, reference = "r" }));
+        var replay = await owner.SendAsync(PostWithKey("/api/v1/payments", "k", new { accountId, amount = 25m, reference = "r" }));
+
+        Assert.Equal((await JsonOf(first)).GetProperty("id").GetGuid(), (await JsonOf(replay)).GetProperty("id").GetGuid());
+    }
 }

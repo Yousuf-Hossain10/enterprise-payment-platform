@@ -4,7 +4,7 @@ using Payment.Domain;
 
 namespace Payment.Application;
 
-public record CapturePaymentCommand(Guid PaymentId, string IdempotencyKey, string? BearerToken);
+public record CapturePaymentCommand(Guid PaymentId, string IdempotencyKey, string? BearerToken, Guid CallerId);
 
 public class CapturePaymentCommandValidator : AbstractValidator<CapturePaymentCommand>
 {
@@ -12,6 +12,7 @@ public class CapturePaymentCommandValidator : AbstractValidator<CapturePaymentCo
     {
         RuleFor(x => x.PaymentId).NotEmpty();
         RuleFor(x => x.IdempotencyKey).NotEmpty();
+        RuleFor(x => x.CallerId).NotEmpty();
     }
 }
 
@@ -48,8 +49,9 @@ public class CapturePaymentCommandHandler
                 string.Join("; ", validation.Errors.Select(e => e.ErrorMessage)));
 
         var payment = await _payments.GetByIdAsync(command.PaymentId, cancellationToken);
-        if (payment is null)
-            return Result<Payment.Domain.Payment>.Failure("Payment not found.");
+        // Only the payment's creator can capture it; anyone else gets the same answer as for a missing payment.
+        if (payment is null || payment.OwnerId != command.CallerId)
+            return Result<Payment.Domain.Payment>.Failure(PaymentErrors.PaymentNotFound);
 
         // Replay: capture is a financial write, so repeating it (a client retry after a dropped response,
         // a double click) must give the same outcome rather than an error about an illegal transition.

@@ -20,6 +20,12 @@ public class Payment
 
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }
+
+    /// <summary>
+    /// The user who created the payment (the JWT subject at creation). Every read and capture is scoped to it:
+    /// a payment is visible to, and capturable by, only the person who made it.
+    /// </summary>
+    public Guid OwnerId { get; set; }
     public decimal Amount { get; set; }
     public string Reference { get; set; } = default!;
     public string IdempotencyKey { get; set; } = default!;

@@ -46,6 +46,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
         var paymentId = Guid.NewGuid();
         _db.Payments.Add(new Payment.Domain.Payment
         {
+            OwnerId = TestData.Owner,
             Id = paymentId,
             AccountId = Guid.NewGuid(),
             Amount = amount,
@@ -69,7 +70,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
 
@@ -91,7 +92,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
 
@@ -131,6 +132,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
         var sharedKey = Guid.NewGuid().ToString();
         _db.Payments.Add(new Payment.Domain.Payment
         {
+            OwnerId = TestData.Owner,
             Id = Guid.NewGuid(),
             AccountId = Guid.NewGuid(),
             Amount = 10m,
@@ -142,6 +144,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
 
         _db.Payments.Add(new Payment.Domain.Payment
         {
+            OwnerId = TestData.Owner,
             Id = Guid.NewGuid(),
             AccountId = Guid.NewGuid(),
             Amount = 20m,
@@ -160,7 +163,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
         var handler = new CreatePaymentCommandHandler(new PaymentRepository(_db), new CreatePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CreatePaymentCommand(accountId, 40m, "order-1", Guid.NewGuid().ToString()), CancellationToken.None);
+            new CreatePaymentCommand(accountId, 40m, "order-1", Guid.NewGuid().ToString(), TestData.Owner), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
 
@@ -179,9 +182,9 @@ public class PaymentIntegrationTests : IAsyncLifetime
         var handler = new CreatePaymentCommandHandler(new PaymentRepository(_db), new CreatePaymentCommandValidator());
 
         var first = await handler.HandleAsync(
-            new CreatePaymentCommand(accountId, 40m, "order-1", idempotencyKey), CancellationToken.None);
+            new CreatePaymentCommand(accountId, 40m, "order-1", idempotencyKey, TestData.Owner), CancellationToken.None);
         var retry = await handler.HandleAsync(
-            new CreatePaymentCommand(accountId, 40m, "order-1", idempotencyKey), CancellationToken.None);
+            new CreatePaymentCommand(accountId, 40m, "order-1", idempotencyKey, TestData.Owner), CancellationToken.None);
 
         Assert.True(first.IsSuccess);
         Assert.True(retry.IsSuccess);
@@ -203,7 +206,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
 
@@ -226,7 +229,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
 
@@ -247,7 +250,7 @@ public class PaymentIntegrationTests : IAsyncLifetime
             .Returns(Result<decimal>.Success(60m));
         var handler = new CapturePaymentCommandHandler(
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
-        await handler.HandleAsync(new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+        await handler.HandleAsync(new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         await using var storeContext = new PaymentDbContext(
             new DbContextOptionsBuilder<PaymentDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options);

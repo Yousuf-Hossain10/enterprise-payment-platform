@@ -1,3 +1,4 @@
+using BuildingBlocks.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Payment.Application;
@@ -39,6 +40,7 @@ public class PaymentsController : ControllerBase
     [HttpPost]
     [ProducesResponseType(typeof(PaymentResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create(
         [FromBody] CreatePaymentRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -50,12 +52,24 @@ public class PaymentsController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
+        if (User.GetUserId() is not { } callerId)
+            return Unauthorized();
+
         var result = await _createHandler.HandleAsync(
-            new CreatePaymentCommand(request.AccountId, request.Amount, request.Reference, idempotencyKey),
+            new CreatePaymentCommand(request.AccountId, request.Amount, request.Reference, idempotencyKey, callerId),
             cancellationToken);
 
         if (!result.IsSuccess)
         {
+            if (result.Error == PaymentErrors.IdempotencyKeyInUse)
+            {
+                return Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Idempotency key already used",
+                    detail: result.Error,
+                    instance: HttpContext.Request.Path);
+            }
+
             return Problem(
                 statusCode: StatusCodes.Status400BadRequest,
                 title: "Payment creation failed",
@@ -90,13 +104,16 @@ public class PaymentsController : ControllerBase
             return ValidationProblem(ModelState);
         }
 
+        if (User.GetUserId() is not { } callerId)
+            return Unauthorized();
+
         var result = await _captureHandler.HandleAsync(
-            new CapturePaymentCommand(id, idempotencyKey, BearerTokenOf(Request)), cancellationToken);
+            new CapturePaymentCommand(id, idempotencyKey, BearerTokenOf(Request), callerId), cancellationToken);
 
         if (result.IsSuccess)
             return Ok(PaymentResponse.From(result.Value!));
 
-        if (result.Error == "Payment not found.")
+        if (result.Error == PaymentErrors.PaymentNotFound)
         {
             return Problem(
                 statusCode: StatusCodes.Status404NotFound,
@@ -125,7 +142,10 @@ public class PaymentsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var result = await _getByIdHandler.HandleAsync(new GetPaymentByIdQuery(id), cancellationToken);
+        if (User.GetUserId() is not { } callerId)
+            return Unauthorized();
+
+        var result = await _getByIdHandler.HandleAsync(new GetPaymentByIdQuery(id, callerId), cancellationToken);
 
         if (!result.IsSuccess)
         {

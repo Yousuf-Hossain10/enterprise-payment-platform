@@ -54,6 +54,7 @@ public class FaultInjectionTests : IAsyncLifetime
         var paymentId = Guid.NewGuid();
         _db.Payments.Add(new Payment.Domain.Payment
         {
+            OwnerId = TestData.Owner,
             Id = paymentId,
             AccountId = Guid.NewGuid(),
             Amount = amount,
@@ -108,7 +109,7 @@ public class FaultInjectionTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
 
@@ -137,7 +138,7 @@ public class FaultInjectionTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
 
@@ -172,7 +173,7 @@ public class FaultInjectionTests : IAsyncLifetime
             new PaymentRepository(_db), walletClient, new CapturePaymentCommandValidator());
 
         var result = await handler.HandleAsync(
-            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null), CancellationToken.None);
+            new CapturePaymentCommand(paymentId, Guid.NewGuid().ToString(), null, TestData.Owner), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
 

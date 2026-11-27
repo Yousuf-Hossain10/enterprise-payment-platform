@@ -11,6 +11,9 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment.Domain.Paym
         builder.ToTable("Payments");
         builder.HasKey(p => p.Id);
 
+        builder.Property(p => p.OwnerId).IsRequired();
+        builder.HasIndex(p => p.OwnerId);
+
         builder.Property(p => p.AccountId).IsRequired();
         builder.HasIndex(p => p.AccountId);
 

@@ -3,7 +3,7 @@ using FluentValidation;
 
 namespace Payment.Application;
 
-public record CreatePaymentCommand(Guid AccountId, decimal Amount, string Reference, string IdempotencyKey);
+public record CreatePaymentCommand(Guid AccountId, decimal Amount, string Reference, string IdempotencyKey, Guid OwnerId);
 
 public class CreatePaymentCommandValidator : AbstractValidator<CreatePaymentCommand>
 {
@@ -13,6 +13,7 @@ public class CreatePaymentCommandValidator : AbstractValidator<CreatePaymentComm
         RuleFor(x => x.Amount).GreaterThan(0);
         RuleFor(x => x.Reference).NotEmpty();
         RuleFor(x => x.IdempotencyKey).NotEmpty();
+        RuleFor(x => x.OwnerId).NotEmpty();
     }
 }
 
@@ -43,12 +44,19 @@ public class CreatePaymentCommandHandler
         // unnecessarily.
         var existing = await _payments.GetByIdempotencyKeyAsync(command.IdempotencyKey, cancellationToken);
         if (existing is not null)
-            return Result<Payment.Domain.Payment>.Success(existing);
+        {
+            // The key is global, so it could have been first used by someone else. Handing back THEIR payment
+            // would leak it; refusing tells the caller to use a fresh key without revealing anything.
+            return existing.OwnerId == command.OwnerId
+                ? Result<Payment.Domain.Payment>.Success(existing)
+                : Result<Payment.Domain.Payment>.Failure(PaymentErrors.IdempotencyKeyInUse);
+        }
 
         var payment = new Payment.Domain.Payment
         {
             Id = Guid.NewGuid(),
             AccountId = command.AccountId,
+            OwnerId = command.OwnerId,
             Amount = command.Amount,
             Reference = command.Reference,
             IdempotencyKey = command.IdempotencyKey,
