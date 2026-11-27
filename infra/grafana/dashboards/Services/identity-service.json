@@ -697,6 +697,53 @@
       ],
       "title": "Process memory",
       "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 29
+      },
+      "id": 14,
+      "title": "Recent warnings and errors (Loki)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Structured log lines at Warning or above. Open a line and copy its CorrelationId into Explore to follow the request through every service.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "id": 15,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{compose_service=\"identity-service\"} | json | Level=~\"Warning|Error|Fatal\"",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Warnings, errors and fatals",
+      "type": "logs"
     }
   ],
   "refresh": "30s",

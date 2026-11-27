@@ -78,6 +78,19 @@ def timeseries(pid, title, targets, x, y, w=12, h=8, unit="short", stack=False, 
     }
 
 
+LOKI = {"type": "loki", "uid": "loki"}
+
+
+def logs_panel(pid, title, expr, x, y, w=24, h=9, description=""):
+    return {
+        "id": pid, "type": "logs", "title": title, "description": description, "datasource": LOKI,
+        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "targets": [{"datasource": LOKI, "expr": expr, "refId": "A", "queryType": "range"}],
+        "options": {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending", "enableLogDetails": True,
+                    "prettifyLogMessage": False, "dedupStrategy": "none"},
+    }
+
+
 def row(pid, title, y):
     return {"id": pid, "type": "row", "title": title, "collapsed": False, "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}}
 
@@ -137,6 +150,10 @@ def service_dashboard(job, title):
         timeseries(13, "Process memory", [target(
             f'process_runtime_dotnet_gc_objects_size_bytes{{job="{job}"}}', "managed heap")],
             16, 22, w=8, h=7, unit="bytes"),
+
+        row(14, "Recent warnings and errors (Loki)", 29),
+        logs_panel(15, "Warnings, errors and fatals", '{compose_service="' + job + '"} | json | Level=~"Warning|Error|Fatal"', 0, 30,
+                   description="Structured log lines at Warning or above. Open a line and copy its CorrelationId into Explore to follow the request through every service."),
     ]
     return {
         "uid": f"red-{job}", "title": f"{title} - RED", "tags": ["payment-platform", "red", job],
@@ -206,6 +223,11 @@ def platform_dashboard():
         row(19, "Process saturation", 32),
         timeseries(20, "Thread pool queue length", [target("process_runtime_dotnet_thread_pool_queue_length", "{{job}}")], 0, 33, w=12),
         timeseries(21, "In-flight requests", [target("sum by (job) (http_server_active_requests)", "{{job}}")], 12, 33, w=12),
+
+        row(22, "Recent warnings and errors across the platform (Loki)", 41),
+        logs_panel(23, "Warnings, errors and fatals - all services",
+                   '{compose_project="payment-platform", compose_service=~"' + ALL_JOBS + '"} | json | Level=~"Warning|Error|Fatal"', 0, 42,
+                   description="Copy a CorrelationId from a line into Explore: {compose_project=\"payment-platform\"} |= \"<id>\" to see the whole request."),
     ]
     # pool utilisation panel gets amber/red bands so "near the limit" is visible without reading numbers
     panels[15]["fieldConfig"]["defaults"]["thresholds"] = {"mode": "absolute", "steps": sat}

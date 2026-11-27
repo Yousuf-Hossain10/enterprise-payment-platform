@@ -88,6 +88,22 @@ Prometheus scrapes the six .NET services (`/metrics` on port 8080, job name = Co
 
 **Pool size is capped on purpose.** Each service's pool is limited to `DB_POOL_SIZE` (default 15) connections in its connection string. Npgsql's default maximum is 100 per pool, and five services could then ask Postgres (`max_connections` 100, 3 reserved) for 500 connections: the server would refuse them long before any pool looked full, so a "pool utilisation" panel would sit at 20% while requests failed. 5 x 15 = 75 leaves headroom for the migration job and operators. What is *not* monitored: Postgres's own connection count (there is no `postgres_exporter`), so a runaway client other than these five pools would not show.
 
+## Logs (Phase 15)
+
+Services log structured JSON to stdout and never write log files (`BuildingBlocks.Observability`). **Grafana Alloy** reads every Compose container's output through the Docker API and ships it to **Loki** (single-binary, filesystem storage, 7-day retention enforced by the compactor); Grafana queries Loki through a provisioned data source. Lines are stored **unparsed** and parsed at query time (`| json`), so no field has to be chosen in advance and no log is lost to a parsing rule. Labels are deliberately few and low-cardinality (`compose_project`, `compose_service`, `container`): a label per correlation id would make the index as big as the logs, so the id is found by filtering the line.
+
+**Following one request.** The structured field is `Properties.CorrelationId`, which LogQL's `json` parser flattens to `Properties_CorrelationId` (the tutorial's `correlation_id` is illustrative). In Grafana *Explore* (Loki data source):
+
+```logql
+{compose_project="payment-platform"} |= "<id>" | json | Properties_CorrelationId = "<id>"
+```
+
+`|= "<id>"` is the cheap text filter that narrows the search; the `json` filter then keeps only lines whose CorrelationId really is the id. The id comes from the `X-Correlation-Id` response header (or any `CorrelationId` in a service dashboard's log panel).
+
+**Proven, not assumed:** `scripts/verify-log-correlation.sh` sends one correlation id on every call of a full payment journey (register, sign in, open, fund, pay, capture) and runs that single query: it must return lines from **all six services — including Notification and Audit, which only see the request asynchronously through RabbitMQ** — and a made-up id must return nothing. It runs in CI (`compose` workflow). It needs the development logging profile: staging and prod log `Warning` and above for ASP.NET Core, which drops the per-request lines (application logs, including the consumers', are still correlated).
+
+**Trade-off to know about:** Alloy needs the Docker socket to find and read containers. It is mounted read-only, but the Docker API is not a read-only API — anything that can talk to it can start containers — so Alloy is the most privileged container in the stack. Mitigations in place: it shares only the `logging` network, nothing but Grafana can reach Loki, and the isolation checks assert no service can reach Loki or Alloy. A production deployment should prefer a logging driver or the platform's own log collection (no socket in a container at all); this is the price of getting container metadata (`compose_service`) with zero change to the services. Loki also holds sensitive operational data (user ids, amounts in event payloads at Debug), hence the 7-day retention.
+
 ## Operability Model (Phase 13)
 
 One table answers "how do we operate this, and what proves it works?" Every row is a script that can fail.

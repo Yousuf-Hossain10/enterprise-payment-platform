@@ -86,6 +86,10 @@ jobs:
       - name: Database privilege model
         run: bash scripts/verify-database-roles.sh
 
+      # One correlation id on a whole payment journey must find log lines from all six services in a single Loki query.
+      - name: Log correlation across services
+        run: bash scripts/verify-log-correlation.sh
+
       # The smoke test just created real data, so this backup is not empty.
       - name: Backup, then restore into a scratch instance and verify
         run: |

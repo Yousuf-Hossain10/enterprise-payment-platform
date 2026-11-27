@@ -1,0 +1,49 @@
+// Grafana Alloy: reads the stdout/stderr of every Compose container and ships it to Loki.
+//
+// The services log structured JSON to stdout (BuildingBlocks.Observability) and never write log files, so the container
+// runtime is the one source of truth; this just forwards it. Lines are shipped unparsed: the JSON is parsed at QUERY time
+// (`| json`), so no field has to be decided in advance and no log is lost to a parsing rule.
+//
+// Only low-cardinality labels are created (project, service, container): a label per correlation id would make Loki's
+// index as large as the logs. The correlation id is found by filtering the log line instead.
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+
+  // Only containers that belong to a Compose project.
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project"]
+  }
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

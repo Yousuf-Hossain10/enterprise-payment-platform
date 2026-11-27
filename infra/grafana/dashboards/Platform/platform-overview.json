@@ -1011,6 +1011,53 @@
       ],
       "title": "In-flight requests",
       "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 41
+      },
+      "id": 22,
+      "title": "Recent warnings and errors across the platform (Loki)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Copy a CorrelationId from a line into Explore: {compose_project=\"payment-platform\"} |= \"<id>\" to see the whole request.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "id": 23,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{compose_project=\"payment-platform\", compose_service=~\"identity-service|wallet-service|payment-service|notification-service|audit-service|gateway\"} | json | Level=~\"Warning|Error|Fatal\"",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Warnings, errors and fatals - all services",
+      "type": "logs"
     }
   ],
   "refresh": "30s",
