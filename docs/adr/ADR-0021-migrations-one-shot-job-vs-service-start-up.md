@@ -17,7 +17,7 @@ The forces:
 - **A crash-looping service must never be able to leave a migration half-applied.**
 - **Services run as several replicas in any real deployment** (even if Compose runs one each) — concurrent starters must not race to migrate.
 - **Local developer experience:** `docker compose up` from a clean checkout must produce a working stack with no manual step.
-- **Solo project, Compose only** — no Kubernetes init containers, no external migration tooling service.
+- **Solo project, Compose only** — no external orchestrator and no separate migration-tooling service to operate.
 
 ## Decision
 

@@ -134,6 +134,34 @@ scripts/smoke-test.sh
 
 On an empty volume the `migrate` job creates the tables and exits before any service starts, so a plain `up` is enough. `smoke-test.sh` asserts: every service healthy; register, sign-in, open account, fund 100, pay 30, capture (replay is idempotent), balance exactly 70; unauthenticated calls and the Wallet debit endpoint are refused at the gateway; Notification sent and Audit recorded the events; nothing in any dead-letter queue; and the network checks above. It was also run against a stopped Notification service to prove it fails when it should.
 
+## Backup and Restore (Phase 13)
+
+An unverified backup is not a backup, so there are two scripts and the second is the point of the first.
+
+```bash
+scripts/backup-postgres.sh                      # -> backups/<UTC timestamp>/  (gitignored: it holds real data)
+scripts/restore-verify.sh backups/<timestamp>   # restore into a scratch Postgres and prove it
+```
+
+**Backup** (`scripts/backup-postgres.sh`) writes, per service database, a `pg_dump --format=custom` file and a `.counts` file (`<table>|<rows>` for every table), plus `SHA256SUMS`. The dump and the counts are taken inside one repeatable-read transaction using an exported snapshot (`pg_dump --snapshot`), so they describe exactly the same instant even while the system is serving traffic and the counts can be compared exactly.
+
+**Restore verification** (`scripts/restore-verify.sh`) never touches the live database. In throwaway containers on a private network with no published ports (removed on exit; `KEEP_SCRATCH=1` keeps them for inspection) it:
+
+1. checks `SHA256SUMS` — a corrupted or truncated file is rejected before it is trusted;
+2. restores every dump with `pg_restore --exit-on-error` into a fresh Postgres, after creating the roles the dumps reference;
+3. recomputes the row count of every table and requires it to equal the count recorded at backup time;
+4. starts the **real Audit service** against the restored audit database, connected as its real runtime role `audit_writer` (so the restored grants are exercised too), and calls `GET /api/v1/audit/verify`: the SHA-256 hash chain must be intact over exactly the number of entries the backup recorded.
+
+Step 4 is deliberately a separate check from step 3: **row counts cannot detect tampering, only loss.** Proven by editing one audit entry's payload in a copy of a backup (as the database owner, with the guard trigger disabled — something the running service cannot do): all five databases' row counts still matched, and the hash-chain check failed at the altered entry (`brokenAtSequence: 4`, "Stored hash does not match the entry's content"). The other two negative cases also fail as they should: a one-byte corruption of a dump fails the checksum, and a wrong count in the manifest fails the count comparison.
+
+Notes and limits:
+
+- **Scope:** logical, point-in-time backups of the five service databases. No WAL archiving, so no point-in-time recovery between backups, and RabbitMQ and Redis state is not backed up (queues hold only in-flight events — the outbox in each database is what makes a lost broker recoverable; Redis holds nothing durable yet).
+- **Sensitive:** the dumps contain password hashes and balances. `backups/` is gitignored; copy them somewhere access-controlled. Encryption of backups at rest is not implemented.
+- **Roles in the scratch instance:** only `audit_writer` needs a login there; the other runtime roles are created `NOLOGIN` purely so the restored `GRANT`s have somewhere to land.
+- **Writes during a backup:** safe (the snapshot is consistent), but a restore verified against a backup taken during heavy traffic still verifies exactly, because counts and dump share the snapshot.
+- The Phase 17 runbooks cite `restore-verify.sh` as the proof a backup is usable.
+
 ## Rollout Strategy
 
 - **Recreate / rolling restart per service** (`docker compose up -d <service>`) is the deployment mechanism. With a single host there is no zero-downtime guarantee, and none is claimed.

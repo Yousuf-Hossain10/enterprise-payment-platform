@@ -28,9 +28,9 @@ appsettings.Production.json
 .DS_Store
 Thumbs.db
 
-# Kind / kubeconfig exports
-kubeconfig*.yaml
-
 # Playwright
 playwright-report/
 test-results/
+
+# Database backups (contain real data)
+backups/
