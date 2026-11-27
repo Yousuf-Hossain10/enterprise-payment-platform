@@ -23,7 +23,8 @@ sql() { docker compose exec -T postgres psql -U "$(grep -E '^POSTGRES_USER=' .en
 field() { sed -E "s/.*\"$1\":\"?([^\",}]+)\"?.*/\1/"; }
 
 echo "1. every service healthy"
-unhealthy=$(docker compose ps --format '{{.Service}} {{.Health}}' | grep -v -E 'prometheus|healthy$' || true)
+# Every service has a health check, so every one must report healthy (none is exempt).
+unhealthy=$(docker compose ps --format '{{.Service}} {{.Health}}' | grep -v -E 'healthy$' || true)
 if [ -z "$unhealthy" ]; then pass "all services report healthy"; else fail "not healthy: $unhealthy"; fi
 check "frontend serves the app" "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${FRONTEND_HOST_PORT:-4200}/")" 200
 

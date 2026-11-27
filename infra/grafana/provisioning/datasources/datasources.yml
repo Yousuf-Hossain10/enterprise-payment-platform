@@ -21,3 +21,36 @@ datasources:
     editable: false
     jsonData:
       maxLines: 1000
+      # A TraceId in a structured log line becomes a link straight to that trace in Tempo.
+      derivedFields:
+        - name: TraceId
+          matcherRegex: '"TraceId":"(\w+)"'
+          url: "$${__value.raw}"
+          datasourceUid: tempo
+          urlDisplayLabel: View trace
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      # Trace -> logs: from a span, jump to every log line of that trace (the services stamp TraceId on each line).
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-2m"
+        spanEndTimeShift: "5m"
+        customQuery: true
+        query: '{compose_project="payment-platform"} |= "$${__trace.traceId}"'
+      # Trace -> metrics: the service's request rate for the trace's service.
+      tracesToMetrics:
+        datasourceUid: prometheus
+        tags:
+          - key: service.name
+            value: job
+        queries:
+          - name: Request rate
+            query: 'sum(rate(http_server_request_duration_seconds_count{$$__tags}[$$__rate_interval]))'
+      nodeGraph:
+        enabled: true

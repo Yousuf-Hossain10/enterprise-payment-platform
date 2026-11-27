@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OpenTelemetry.Metrics;
@@ -20,7 +21,9 @@ public static class OpenTelemetryServiceCollectionExtensions
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(serviceName))
             .WithTracing(tracing => tracing
-                .AddAspNetCoreInstrumentation()
+                // Health probes (every container is probed every 15 s) and the metrics scrape are not requests anyone wants
+                // to look at; left in, they would be most of the traces and bury the real ones.
+                .AddAspNetCoreInstrumentation(options => options.Filter = context => !IsInfrastructureRequest(context.Request.Path))
                 .AddHttpClientInstrumentation()
                 .AddNpgsql()
                 .AddOtlpExporter())
@@ -36,4 +39,8 @@ public static class OpenTelemetryServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>True for the orchestrator's health probes and Prometheus's scrape: traffic about the service, not through it.</summary>
+    public static bool IsInfrastructureRequest(PathString path) =>
+        path.StartsWithSegments("/health") || path.StartsWithSegments("/metrics");
 }

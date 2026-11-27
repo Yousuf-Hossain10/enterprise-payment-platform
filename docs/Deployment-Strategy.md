@@ -104,6 +104,16 @@ Services log structured JSON to stdout and never write log files (`BuildingBlock
 
 **Trade-off to know about:** Alloy needs the Docker socket to find and read containers. It is mounted read-only, but the Docker API is not a read-only API — anything that can talk to it can start containers — so Alloy is the most privileged container in the stack. Mitigations in place: it shares only the `logging` network, nothing but Grafana can reach Loki, and the isolation checks assert no service can reach Loki or Alloy. A production deployment should prefer a logging driver or the platform's own log collection (no socket in a container at all); this is the price of getting container metadata (`compose_service`) with zero change to the services. Loki also holds sensitive operational data (user ids, amounts in event payloads at Debug), hence the 7-day retention.
 
+## Traces (Phase 15)
+
+Every .NET service exports traces over **OTLP/gRPC** to **Tempo** (`OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317`, set once in the shared Compose anchor; the exporter is wired once in `BuildingBlocks.Observability`). Instrumentation: ASP.NET Core (incoming requests), HttpClient (so Payment's call to Wallet and the gateway's forwarded calls carry the W3C `traceparent` header), and Npgsql (SQL spans). Tempo is single-binary with local storage and 7-day retention (`infra/tempo/tempo-config.yml`); like Prometheus it joins each service's own `to-<service>` network so every service can export to it while still being unable to reach the others, and Grafana reaches it over `dashboards`.
+
+**Health probes and the metrics scrape are not traced** (`IsInfrastructureRequest`, unit-tested including the segment boundary: `/healthcheck` *is* traced, `/health/live` is not). Every container is probed every 15 s; left in, those spans would be most of the traces and bury the real ones. Verified: after the change Tempo holds no span with `url.path =~ /health.*` or `/metrics`, and does hold real `/api/v1/...` requests.
+
+**Grafana wiring (provisioned):** the Tempo data source links a span to the logs of its trace (`tracesToLogsV2` into Loki, filtering on the trace id the services stamp on every log line) and to the service's request rate (`tracesToMetrics`); the Loki data source turns a `TraceId` in a log line into a *View trace* link (`derivedFields`). Metrics, logs and traces therefore link both ways: a spike on a RED panel -> the slow trace -> its log lines.
+
+**Sampling:** everything is sampled (`parentbased_always_on`, the exporter default) — right for a stack with one user, wrong for real traffic, where a head-sampling ratio or tail sampling in a collector would be set (`OTEL_TRACES_SAMPLER`). **Asynchronous hops** (RabbitMQ) do not carry the trace context yet: only the correlation id travels on messages, so a trace stops at the publisher — Day 77 adds propagation so one trace spans Gateway -> Payment -> Wallet -> Notification.
+
 ## Operability Model (Phase 13)
 
 One table answers "how do we operate this, and what proves it works?" Every row is a script that can fail.
