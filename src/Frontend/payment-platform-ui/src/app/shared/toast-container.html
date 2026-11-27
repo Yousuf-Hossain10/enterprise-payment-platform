@@ -1,0 +1,46 @@
+<div class="region" role="status">
+  @for (toast of polite(); track toast.id) {
+    <div
+      class="toast"
+      [class.success]="toast.kind === 'success'"
+      (mouseenter)="notifications.pause(toast.id)"
+      (mouseleave)="notifications.resume(toast.id)"
+      (focusin)="notifications.pause(toast.id)"
+      (focusout)="notifications.resume(toast.id)"
+      (keydown.escape)="notifications.dismiss(toast.id)"
+    >
+      <p class="message">
+        {{ toast.message }}
+        @if (toast.count > 1) {
+          <span class="count">(&times;{{ toast.count }})</span>
+        }
+      </p>
+      <button type="button" class="dismiss" [attr.aria-label]="label(toast)" (click)="notifications.dismiss(toast.id)">
+        &times;
+      </button>
+    </div>
+  }
+</div>
+
+<div class="region" role="alert">
+  @for (toast of assertive(); track toast.id) {
+    <div
+      class="toast error"
+      (mouseenter)="notifications.pause(toast.id)"
+      (mouseleave)="notifications.resume(toast.id)"
+      (focusin)="notifications.pause(toast.id)"
+      (focusout)="notifications.resume(toast.id)"
+      (keydown.escape)="notifications.dismiss(toast.id)"
+    >
+      <p class="message">
+        {{ toast.message }}
+        @if (toast.count > 1) {
+          <span class="count">(&times;{{ toast.count }})</span>
+        }
+      </p>
+      <button type="button" class="dismiss" [attr.aria-label]="label(toast)" (click)="notifications.dismiss(toast.id)">
+        &times;
+      </button>
+    </div>
+  }
+</div>

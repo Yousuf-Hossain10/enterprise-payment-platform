@@ -2,6 +2,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { messageFromError } from '../../core/problem-details';
 import { Account, WalletApi } from './wallet-api';
 
@@ -21,6 +22,7 @@ export const FUND_MAX = 1000;
 @Injectable({ providedIn: 'root' })
 export class WalletStore {
   private readonly api = inject(WalletApi);
+  private readonly notifications = inject(NotificationService);
 
   private readonly accountsState = signal<Account[]>([]);
   private readonly statusState = signal<WalletStatus>('idle');
@@ -81,7 +83,8 @@ export class WalletStore {
   refreshQuietly(): void {
     this.api.list().subscribe({
       next: (accounts) => this.accountsState.set(accounts),
-      error: () => undefined, // a failed background refresh keeps the last known balances
+      // Keep the last known balances, but say so: after a payment, a silently stale balance would look like truth.
+      error: () => this.notifications.info("Couldn't refresh your balances - the amounts shown may be out of date."),
     });
   }
 

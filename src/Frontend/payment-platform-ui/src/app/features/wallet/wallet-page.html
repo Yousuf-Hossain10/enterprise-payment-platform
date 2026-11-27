@@ -92,11 +92,3 @@
     </section>
   }
 }
-
-<!-- Live regions stay in the DOM so assistive technology announces their text when it appears. -->
-<div role="status" class="notice">{{ notice() }}</div>
-<div role="alert" class="form-error">
-  @if (actionError(); as message) {
-    <p>{{ message }}</p>
-  }
-</div>

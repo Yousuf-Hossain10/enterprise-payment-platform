@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { NotificationService } from '../../core/notifications/notification.service';
 import { provideAuthStub } from '../../testing/auth-testing';
 import { WalletPage } from './wallet-page';
 
@@ -35,6 +36,8 @@ describe('WalletPage', () => {
     fixture.detectChanges();
   }
 
+  /** The messages currently shown as toasts, in order. */
+  const toasts = () => TestBed.inject(NotificationService).toasts().map((t) => `${t.kind}: ${t.message}`);
   const el = (fixture: ComponentFixture<WalletPage>) => fixture.nativeElement as HTMLElement;
   const text = (fixture: ComponentFixture<WalletPage>) => el(fixture).textContent?.replace(/\s+/g, ' ') ?? '';
   const amountInput = (fixture: ComponentFixture<WalletPage>) => el(fixture).querySelector<HTMLInputElement>('#fund-amount')!;
@@ -98,7 +101,7 @@ describe('WalletPage', () => {
 
       expect(text(fixture)).toContain('Your accounts');
       expect(text(fixture)).toContain('$0.00');
-      expect(el(fixture).querySelector('.notice')?.textContent).toContain('Your USD account is ready');
+      expect(toasts()).toEqual(['success: Your USD account is ready.']);
     });
 
     it('shows why opening failed', async () => {
@@ -108,7 +111,7 @@ describe('WalletPage', () => {
       http.expectOne('/api/v1/accounts').flush({ detail: 'Currency not supported.' }, { status: 400, statusText: 'Bad Request' });
       await settle(fixture);
 
-      expect(el(fixture).querySelector('.form-error')?.textContent).toContain('Currency not supported.');
+      expect(toasts()).toEqual(['error: Currency not supported.']);
     });
   });
 
@@ -138,7 +141,7 @@ describe('WalletPage', () => {
       await settle(fixture);
 
       expect(text(fixture)).toContain('$95.50');
-      expect(el(fixture).querySelector('.notice')?.textContent).toContain('Added $25.50. New balance $95.50.');
+      expect(toasts()).toEqual(['success: Added $25.50. New balance $95.50.']);
     });
 
     it('defaults to 100', async () => {
@@ -184,7 +187,7 @@ describe('WalletPage', () => {
       http.expectOne('/api/v1/accounts/a1/fund').flush({ detail: 'Amount must be between 0 and 1000.' }, { status: 400, statusText: 'Bad Request' });
       await settle(fixture);
 
-      expect(el(fixture).querySelector('.form-error')?.textContent).toContain('Amount must be between');
+      expect(toasts()).toEqual(['error: Amount must be between 0 and 1000.']);
       expect(el(fixture).querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled).toBe(false);
     });
 
@@ -255,13 +258,6 @@ describe('WalletPage', () => {
         expect(keyOf(second)).not.toBe(firstKey);
         second.flush({ balance: 90 });
       });
-    });
-
-    it('has live regions in the DOM from the start so assistive technology announces them', async () => {
-      const fixture = await render();
-
-      expect(el(fixture).querySelector('[role="status"].notice')).not.toBeNull();
-      expect(el(fixture).querySelector('[role="alert"].form-error')).not.toBeNull();
     });
   });
 

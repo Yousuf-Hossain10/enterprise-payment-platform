@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
+import { NotificationService } from '../../core/notifications/notification.service';
 import { provideAuthStub } from '../../testing/auth-testing';
 import { WalletStore } from './wallet-store';
 
@@ -109,6 +110,10 @@ describe('WalletStore', () => {
     http.expectOne('/api/v1/accounts').error(new ProgressEvent('error'));
     expect(store.accounts()[0].balance).toBe(70);
     expect(store.status()).toBe('ready');
+    // Never silent: a stale balance after a payment would otherwise look like the truth.
+    expect(TestBed.inject(NotificationService).toasts().map((t) => t.message)).toEqual([
+      "Couldn't refresh your balances - the amounts shown may be out of date.",
+    ]);
   });
 
   it('forgets everything the moment the user signs out, so the next person never sees these balances', () => {
