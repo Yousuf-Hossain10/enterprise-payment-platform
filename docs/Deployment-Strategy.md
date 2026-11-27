@@ -59,7 +59,7 @@ There is one real environment: a developer machine running Docker Compose. `dev`
 | **staging** (`staging.yml`) | A dress rehearsal of the production configuration | Images pinned to `IMAGE_TAG`, base file's production-like limits, `Information` logging, rotated container logs, no infrastructure ports |
 | **prod** (`prod.yml`) | The "as if this were real" configuration, deployed by the CI release job behind a manual approval gate (Phase 14) | Images pinned to a git SHA and never built on the host (`up --no-build`), `Warning` logging, memory reservations on top of the limits, rotated logs, nothing published but the frontend |
 
-The base file, `docker-compose.yml`, is the **topology**: which services exist, their networks, health checks, dependencies and restart policies. It is identical in every environment. An override may change only **image tag, resource limits, log level, log rotation and published ports** — never which services or networks exist — so a bug caught in dev is exercising the same topology production runs. `scripts/check-environment-parity.sh` (Day 66) turns that rule into a test.
+The base file, `docker-compose.yml`, is the **topology**: which services exist, their networks, health checks, dependencies and restart policies. It is identical in every environment. An override may change only **image tag, resource limits, log level, log rotation and published ports** — never which services or networks exist — so a bug caught in dev is exercising the same topology production runs. `scripts/check-environment-parity.sh` turns that rule into a test: it renders the merged configuration of each environment, blanks out exactly those fields, and requires everything else to be identical. Proven able to fail: a prod-only extra service, a prod-only network change, and a prod-only health-check/secret change are each reported.
 
 ```bash
 # select the environment with COMPOSE_FILE in .env (dev is the default in .env.example), or with -f:
@@ -73,6 +73,28 @@ Notes:
 - Infrastructure ports live only in `dev.yml`. Compose appends list-valued keys (`ports`) from an override to the base's list rather than replacing them, so the base file cannot carry them or prod could not drop them.
 - Log level is `Serilog__MinimumLevel__Default` (and the `Microsoft.AspNetCore` override) on the six .NET services. Note that the `Logging:LogLevel` section in each `appsettings.json` is **not** read by Serilog — the services log through `UsePlatformSerilog`, which reads `Serilog:*` — so it is these variables, not that section, that control verbosity.
 - Staging and prod refuse to start without `IMAGE_TAG` (`${IMAGE_TAG:?...}`), so an unpinned `latest`-style deployment cannot happen by omission. Images are tagged with the commit SHA by `scripts/build-images.sh`; pushing them to a registry arrives with Phase 14's release job.
+
+## Operability Model (Phase 13)
+
+One table answers "how do we operate this, and what proves it works?" Every row is a script that can fail.
+
+| Concern | Mechanism | Proof (run it) |
+|---|---|---|
+| Same topology in every environment | Base `docker-compose.yml` is topology only; `deploy/compose/{dev,staging,prod}.yml` change tag, limits, log level, log rotation, published ports | `scripts/check-environment-parity.sh` |
+| Choosing an environment | `COMPOSE_FILE` in `.env` (dev by default) or `-f`; staging/prod refuse to render without `IMAGE_TAG` | `docker compose config --quiet` per environment |
+| Start-up order is real | Health checks + `depends_on: condition: service_healthy`; services wait for the `migrate` job (`service_completed_successfully`) | `scripts/smoke-test.sh` from a wiped volume |
+| Schema changes are deliberate | One-shot `migrate` job as the database owner; never at service start-up (ADR-0021) | forced failure leaves services down; re-run is idempotent |
+| A compromised service is contained | Per-service database roles (no schema changes, own database only; Audit append-only); per-service networks | `scripts/verify-database-roles.sh`, `scripts/verify-network-isolation.sh` |
+| Secrets stay out of the repo | `.env` (gitignored) + `.env.example`; Compose refuses to start with a value missing | `docker compose config -q` without `.env` fails |
+| A crashed container comes back | `restart: unless-stopped`; an explicit `compose stop` stays stopped | `docker inspect` on the containers; probe container restart |
+| One service cannot starve the rest | CPU/memory limits per service (reservations in prod) | `docker stats`, `docker inspect` |
+| Images are traceable and safe | Tagged with the git SHA; size budgets; Trivy scan | `scripts/build-images.sh`, `check-image-sizes.sh`, `scan-images.sh` |
+| Data can be recovered | `pg_dump` snapshots with exact row counts; restore into a scratch instance | `scripts/restore-verify.sh` (checksums, counts, audit hash chain) |
+| Audit history cannot be quietly rewritten | Append-only role, triggers, SHA-256 hash chain, anchors | the restore check fails on a tampered entry even when row counts match |
+
+**Runtime signals available today:** per-service `/health/live`; structured JSON logs to stdout with a correlation id that follows a request across HTTP and the message bus (rotated by the Docker log driver in staging and prod); Prometheus scraping RabbitMQ with a dead-letter-queue alert (`infra/prometheus/alerts/`). Application metrics, traces, dashboards and alerting on the services themselves arrive in Phase 15; runbooks that cite the scripts above arrive in Phase 17.
+
+**What this is not:** there is one real environment, a developer machine. `staging` and `prod` are configuration variants of the same Compose file — a faithful rehearsal of the shape and limits, not separate infrastructure, a load balancer, TLS termination or high availability.
 
 ## Container Images (Phase 11)
 
