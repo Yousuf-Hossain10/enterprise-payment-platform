@@ -1,14 +1,26 @@
-# Local development infrastructure: Postgres, RabbitMQ, Redis and Prometheus.
-# Services themselves run from the IDE / `dotnet run` against these.
+# The platform: shared infrastructure (Postgres, RabbitMQ, Redis, Prometheus) and, from Phase 12, the services.
 #
-# Host ports match each service's appsettings.Development.json (Postgres 34567,
-# RabbitMQ AMQP 35672) so nothing needs reconfiguring. Credentials are
+# Infrastructure ports are published on the host so a service can also be run from the IDE / `dotnet run` against it
+# (Postgres 34567, RabbitMQ AMQP 35672 - matching each service's appsettings.Development.json). Credentials are
 # local-dev-only plaintext, per docs/Security-Model.md section 3.
 #
-#   docker compose up -d        start everything
-#   docker compose down         stop (data kept in named volumes)
-#   docker compose down -v      stop and wipe all data
+#   docker compose up -d                       start everything
+#   docker compose up -d --build               rebuild the service images first
+#   docker compose up -d postgres rabbitmq     just the infrastructure (run services from the IDE)
+#   docker compose down                        stop (data kept in named volumes)
+#   docker compose down -v                     stop and wipe all data
 name: payment-platform
+
+# Every .NET service is built from the same Dockerfile (deploy/docker/Dockerfile.dotnet) and runs the same way, so
+# what they share is defined once here and merged into each service (`<<: *dotnet-service`); a service names only
+# what is different about it: which project it builds, and what it needs to wait for.
+x-dotnet-build: &dotnet-build
+  context: .
+  dockerfile: deploy/docker/Dockerfile.dotnet
+
+x-dotnet-service: &dotnet-service
+  environment: &dotnet-environment
+    ASPNETCORE_ENVIRONMENT: Production
 
 services:
   postgres:
@@ -70,6 +82,38 @@ services:
       - ./infra/prometheus/alerts:/etc/prometheus/alerts:ro
       - prometheus-data:/prometheus
     depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # ---- Services ---------------------------------------------------------------------------------------------------
+  # No ports are published for the backend services: they are reached through the gateway (and each other) on the
+  # Compose network. Their images' own HEALTHCHECK (/health/live) is what `depends_on: service_healthy` waits on.
+  # Configuration (connection strings, broker address, JWT settings) comes from each service's appsettings.json, which
+  # already uses these Compose service names; Phase 12 Day 59 moves the secrets into .env.
+
+  identity-service:
+    <<: *dotnet-service
+    image: payment-platform/identity-service:local
+    build:
+      <<: *dotnet-build
+      args:
+        PROJECT: src/Services/Identity/Identity.Api/Identity.Api.csproj
+        APP_DLL: Identity.Api.dll
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  wallet-service:
+    <<: *dotnet-service
+    image: payment-platform/wallet-service:local
+    build:
+      <<: *dotnet-build
+      args:
+        PROJECT: src/Services/Wallet/Wallet.Api/Wallet.Api.csproj
+        APP_DLL: Wallet.Api.dll
+    depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
 
