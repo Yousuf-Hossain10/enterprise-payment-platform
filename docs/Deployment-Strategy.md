@@ -75,6 +75,22 @@ Every deployable has an image, built by `scripts/build-images.sh` and tagged wit
 - **Vulnerability scanning** (`scripts/scan-images.sh`, Trivy run from its own container): fails on any fixable CRITICAL/HIGH finding or embedded secret in any image. All seven images currently scan clean. It caught real problems: the first nginx base shipped 68 fixable findings (3 critical), and after moving to a current base the remaining nginx CVEs persisted because the base image *pins* nginx to its build-time version — fixed by `apk add --upgrade nginx`, which the scan then confirmed. Do not loosen the scan to get a build through: update the base or the dependency.
 - No HTTPS redirection in the services: TLS terminates at the edge, and in a container there is no HTTPS port to redirect to.
 
+## Network Isolation (Phase 12)
+
+The Compose stack uses three networks (`docker-compose.yml`, `networks:`):
+
+| Network | Members | Purpose |
+|---|---|---|
+| `edge` | frontend, gateway | the only route from outside to the API: the frontend's published port, then its `/api` proxy to the gateway |
+| `backend` (`internal`) | gateway, the five services | service-to-service calls (Payment → Wallet); no route out of it |
+| `data` | the five services, Postgres, RabbitMQ, Redis, Prometheus | nothing that is not a service can reach a datastore |
+
+The frontend is on `edge` only, so even a compromised frontend container cannot reach a service or a database; the gateway is the one container on both `edge` and `backend`, and never touches a datastore; services are never reachable from `edge`. Only the frontend publishes a port. The infrastructure host ports (Postgres, RabbitMQ, Redis, Prometheus) exist so a service can be run from the IDE and are bound to `127.0.0.1`, so they are not reachable from other machines.
+
+`scripts/verify-network-isolation.sh` proves this by attempting connections from inside the running containers (every "must work" is paired with "must not work" checks on the same targets) and by inspecting what is published on the host.
+
+**Known limit:** `backend` is `internal`, but the services also sit on `data`, which is not, so a compromised service could still make outbound connections. Making `data` internal as well would block that but also stops the loopback-published infrastructure ports, which the IDE workflow needs; Phase 13's per-environment overrides are the place to publish those ports only in the local environment and then make `data` internal everywhere else.
+
 ## Rollout Strategy
 
 - **Recreate / rolling restart per service** (`docker compose up -d <service>`) is the deployment mechanism. With a single host there is no zero-downtime guarantee, and none is claimed.

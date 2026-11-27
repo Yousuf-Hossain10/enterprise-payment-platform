@@ -40,8 +40,25 @@ x-rabbitmq-environment: &rabbitmq-environment
   RabbitMq__UserName: ${RABBITMQ_USER:?RABBITMQ_USER is required - copy .env.example to .env}
   RabbitMq__Password: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required - copy .env.example to .env}
 
+# Three networks, so a compromised or misbehaving container can only reach what it needs:
+#
+#   edge     frontend <-> gateway            the only path from outside (via the frontend's published port) to the API
+#   backend  gateway <-> the five services   service-to-service calls (Payment -> Wallet); `internal`: no route out
+#   data     services <-> Postgres, RabbitMQ, Redis, Prometheus   nothing that isn't a service reaches a datastore
+#
+# The frontend is on `edge` only, so it cannot reach a service or a database even if it were compromised; the gateway
+# is the one container on both `edge` and `backend`; a service is never reachable from `edge`, and the datastores are
+# never reachable from `edge` or `backend`. The infrastructure's host ports (Postgres, RabbitMQ, Redis, Prometheus) exist
+# so a service can be run from the IDE; they are bound to 127.0.0.1 so they are not reachable from other machines.
+networks:
+  edge:
+  backend:
+    internal: true
+  data:
+
 services:
   postgres:
+    networks: [data]
     restart: unless-stopped
     deploy:
       resources:
@@ -55,7 +72,7 @@ services:
       POSTGRES_DB: payment_platform
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:?AUDIT_WRITER_PASSWORD is required - copy .env.example to .env}
     ports:
-      - "${POSTGRES_HOST_PORT:-34567}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-34567}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       # Runs once, on first start of an empty data volume: database-per-service.
@@ -67,6 +84,7 @@ services:
       retries: 10
 
   rabbitmq:
+    networks: [data]
     restart: unless-stopped
     deploy:
       resources:
@@ -78,9 +96,9 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER is required - copy .env.example to .env}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required - copy .env.example to .env}
     ports:
-      - "${RABBITMQ_AMQP_HOST_PORT:-35672}:5672"       # AMQP
-      - "${RABBITMQ_UI_HOST_PORT:-35673}:15672"        # management UI -> http://localhost:35673
-      - "${RABBITMQ_METRICS_HOST_PORT:-35692}:15692"   # Prometheus metrics
+      - "127.0.0.1:${RABBITMQ_AMQP_HOST_PORT:-35672}:5672"       # AMQP
+      - "127.0.0.1:${RABBITMQ_UI_HOST_PORT:-35673}:15672"        # management UI -> http://localhost:35673
+      - "127.0.0.1:${RABBITMQ_METRICS_HOST_PORT:-35692}:15692"   # Prometheus metrics
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -90,6 +108,7 @@ services:
       retries: 10
 
   redis:
+    networks: [data]
     restart: unless-stopped
     deploy:
       resources:
@@ -102,7 +121,7 @@ services:
     # Shell form so the password comes from the environment instead of being written into this file.
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     ports:
-      - "${REDIS_HOST_PORT:-36379}:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-36379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -114,6 +133,7 @@ services:
   # Scrapes RabbitMQ and evaluates the dead-letter-queue alert
   # (infra/prometheus/alerts/rabbitmq-dlq.yml). UI: http://localhost:39090/alerts
   prometheus:
+    networks: [data]
     restart: unless-stopped
     deploy:
       resources:
@@ -122,7 +142,7 @@ services:
           memory: 256M
     image: prom/prometheus:v2.55.1
     ports:
-      - "${PROMETHEUS_HOST_PORT:-39090}:9090"
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-39090}:9090"
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/alerts:/etc/prometheus/alerts:ro
@@ -138,6 +158,7 @@ services:
   # uses these Compose service names. Secrets (database and broker credentials, the JWT key) come from .env.
 
   identity-service:
+    networks: [backend, data]
     <<: *dotnet-service
     environment:
       <<: *dotnet-environment
@@ -153,6 +174,7 @@ services:
         condition: service_healthy
 
   wallet-service:
+    networks: [backend, data]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -170,6 +192,7 @@ services:
         condition: service_healthy
 
   payment-service:
+    networks: [backend, data]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -189,6 +212,7 @@ services:
         condition: service_healthy
 
   notification-service:
+    networks: [backend, data]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -206,6 +230,7 @@ services:
         condition: service_healthy
 
   audit-service:
+    networks: [backend, data]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -226,6 +251,7 @@ services:
   # from outside (the Wallet debit/credit endpoints are not routed at all). Not published to the host: the frontend's
   # nginx proxies /api here, so the browser sees one origin.
   gateway:
+    networks: [edge, backend]
     <<: *dotnet-service
     environment: *dotnet-environment
     image: payment-platform/gateway:local
@@ -248,6 +274,7 @@ services:
 
   # The Angular app plus the /api proxy to the gateway. The only service published to the host: http://localhost:4200
   frontend:
+    networks: [edge]
     restart: unless-stopped
     deploy:
       resources:

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Proves the Compose network design (docker-compose.yml, "networks") by trying connections from inside running
+# containers: what a container is meant to reach must work, and everything else must fail. A check that cannot fail
+# proves nothing, so every "must work" line is paired with "must NOT work" lines on the same target.
+#
+#   docker compose up -d
+#   scripts/verify-network-isolation.sh
+#
+# Uses the busybox `nc` already in the Alpine-based images; nothing is installed. Exit status is non-zero if any
+# expectation is violated.
+set -uo pipefail
+
+failed=0
+
+# reach <from-service> <host> <port>  -> 0 if a TCP connection opens within 3 s
+reach() {
+  docker compose exec -T "$1" sh -c "nc -z -w 3 $2 $3" >/dev/null 2>&1
+}
+
+expect_reachable() {
+  if reach "$1" "$2" "$3"; then
+    echo "  ok    $1 -> $2:$3 reachable"
+  else
+    echo "  FAIL  $1 -> $2:$3 should be reachable"; failed=1
+  fi
+}
+
+expect_blocked() {
+  if reach "$1" "$2" "$3"; then
+    echo "  FAIL  $1 -> $2:$3 should be BLOCKED"; failed=1
+  else
+    echo "  ok    $1 -> $2:$3 blocked"
+  fi
+}
+
+echo "frontend (edge only): may reach the gateway and nothing else"
+expect_reachable frontend gateway 8080
+for target in "identity-service 8080" "wallet-service 8080" "payment-service 8080" "notification-service 8080" \
+              "audit-service 8080" "postgres 5432" "rabbitmq 5672" "redis 6379"; do
+  expect_blocked frontend $target
+done
+
+echo "gateway (edge + backend): may reach the services, never a datastore"
+for svc in identity-service wallet-service payment-service notification-service audit-service; do
+  expect_reachable gateway "$svc" 8080
+done
+expect_blocked gateway postgres 5432
+expect_blocked gateway rabbitmq 5672
+expect_blocked gateway redis 6379
+
+echo "services (backend + data): may reach their datastores; are never reachable from the frontend"
+expect_reachable identity-service postgres 5432
+expect_reachable wallet-service postgres 5432
+expect_reachable wallet-service rabbitmq 5672
+expect_reachable payment-service wallet-service 8080
+expect_blocked identity-service frontend 8080
+
+echo "host: only the frontend serves traffic; infrastructure ports are loopback-only"
+if curl -fs -o /dev/null "http://localhost:${FRONTEND_HOST_PORT:-4200}/healthz"; then
+  echo "  ok    frontend published on the host"
+else
+  echo "  FAIL  frontend not reachable on the host"; failed=1
+fi
+for service in gateway identity-service wallet-service payment-service notification-service audit-service; do
+  if docker compose ps --format '{{.Ports}}' "$service" | grep -q -- '->'; then
+    echo "  FAIL  $service publishes a port to the host"; failed=1
+  else
+    echo "  ok    $service publishes no host port"
+  fi
+done
+for service in postgres rabbitmq redis prometheus; do
+  bindings=$(docker compose ps --format '{{.Ports}}' "$service" | tr ',' '\n' | grep -- '->' | sed -E 's/^ +//' || true)
+  if echo "$bindings" | grep -vq '^127\.0\.0\.1:' && [ -n "$bindings" ]; then
+    echo "  FAIL  $service publishes a port beyond loopback: $bindings"; failed=1
+  else
+    echo "  ok    $service host ports are loopback-only"
+  fi
+done
+
+exit $failed
