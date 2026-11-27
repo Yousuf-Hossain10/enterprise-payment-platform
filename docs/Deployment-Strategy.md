@@ -118,6 +118,28 @@ Every .NET service exports traces over **OTLP/gRPC** to **Tempo** (`OTEL_EXPORTE
 
 **Sampling:** everything is sampled (`parentbased_always_on`, the exporter default) — right for a stack with one user, wrong for real traffic, where a head-sampling ratio or tail sampling in a collector would be set (`OTEL_TRACES_SAMPLER`). **Asynchronous hops** (RabbitMQ) carry the trace context explicitly — see below.
 
+## Alerting (Phase 15)
+
+Prometheus evaluates the rules in `infra/prometheus/alerts/` and sends what fires to **Alertmanager**, which groups, de-duplicates and routes it (`infra/alertmanager/alertmanager.yml`). The simulation delivers to a **webhook sink** (`infra/alertmanager/webhook_sink.py`, standard library only) that logs each notification as a JSON line (so it lands in Loki) and keeps the recent ones for the verification script to read; a real deployment swaps that receiver for e-mail, chat or paging and nothing upstream changes. Alertmanager's UI is published on `127.0.0.1:39093` in dev only.
+
+| Alert | Fires when | For | Severity |
+|---|---|---|---|
+| `HighErrorRate` | more than 5% of a service's requests are 5xx over 5 min, **and** it is getting real traffic (> ~3 requests/min) | 2 min | critical |
+| `HighLatencyP95` | p95 request latency above the 1 s SLO, with real traffic | 5 min | warning |
+| `DatabasePoolNearlyExhausted` | more than 80% of a service's Npgsql pool in use | 5 min | warning |
+| `ServiceDown` | a scrape target stops answering (`up == 0`) | 1 min | critical |
+| `QueueHasNoConsumers` | a (non-dead-letter) queue has no consumers | 2 min | critical |
+| `DeadLetterQueueNotEmpty` | a message is sitting in any dead-letter queue | 1 min | warning |
+
+Two design choices worth knowing. **Traffic floor:** a single failed request on an otherwise idle service is 100% errors; without the floor it would page someone, and an alert that cries wolf gets muted. **Inhibition:** if `ServiceDown` is firing for a job, that job's other warning/critical alerts are suppressed — they are the same fact reported again. Alerts carry static-text annotations that say where to look next (the RED dashboard, then the correlation id in Loki and the trace in Tempo), so they work as a first runbook step until the Phase 17 runbooks exist.
+
+**Proven at two levels, because each catches what the other cannot:**
+
+- `scripts/test-alert-rules.sh` (promtool, **no stack needed, runs in CI**): synthetic metric series go in and every rule must fire with the exact labels and annotations, or stay silent. Each rule has a firing case and a silent case; the error-rate rule also has the idle-service case (one failure, no traffic) and the probes-and-4xx-are-ignored case. Shown able to fail: loosening a threshold makes it exit non-zero.
+- `scripts/verify-alerting.sh` (live stack, dev config, ~6–8 minutes because the rules wait before firing): causes two real faults — a message placed in a dead-letter queue, and the Notification service stopped — and follows each through Prometheus (alert FIRING) and Alertmanager to the webhook (a *firing* notification), then removes the fault and requires the *resolved* notification. The service-down fault also fires `QueueHasNoConsumers` for its queue. It also asserts that the three rules nobody faulted stayed silent.
+
+**Not covered:** latency, error-rate and pool-saturation alerts are verified by unit tests on synthetic data, not by faulting the live stack (provoking them live takes sustained load for several minutes). Delivery goes to a webhook, not a person: nothing here proves an e-mail or chat message arrives.
+
 ## Operability Model (Phase 13)
 
 One table answers "how do we operate this, and what proves it works?" Every row is a script that can fail.

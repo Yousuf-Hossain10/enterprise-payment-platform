@@ -5,6 +5,12 @@ global:
 rule_files:
   - /etc/prometheus/alerts/*.yml
 
+# Firing alerts go to Alertmanager, which groups, de-duplicates and routes them (infra/alertmanager/alertmanager.yml).
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   # Per-queue metrics (queue_coarse_metrics: depth; queue_consumer_count: consumers) live on the "detailed" endpoint;
   # the default /metrics endpoint only exposes node-level aggregates.

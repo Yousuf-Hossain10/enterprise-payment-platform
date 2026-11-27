@@ -54,6 +54,7 @@ x-rabbitmq-environment: &rabbitmq-environment
 #                                                       shares a network with another service
 #   data-migrate  the migration job <-> Postgres        the only thing that connects as the database owner
 #   monitoring    Prometheus <-> RabbitMQ                what Prometheus scrapes on the broker side
+#   alerting      Prometheus -> Alertmanager -> webhook   what fires an alert and where it is delivered; nothing else shares it
 #   logging       Alloy -> Loki <- Grafana               log shipping and querying; Grafana reaches Loki and Prometheus, nothing else
 #   dashboards    Prometheus <-> Grafana                 Grafana reaches Prometheus and nothing else (also joined: each to-<service>
 #                                                        network, by Prometheus, so it can scrape the services)               what Prometheus scrapes
@@ -86,6 +87,7 @@ networks:
   monitoring:
   dashboards:
   logging:
+  alerting:
   cache:
 
 services:
@@ -161,7 +163,7 @@ services:
   # Scrapes RabbitMQ and evaluates the dead-letter-queue alert
   # (infra/prometheus/alerts/rabbitmq-dlq.yml). UI: http://localhost:39090/alerts
   prometheus:
-    networks: [monitoring, dashboards, to-identity, to-wallet, to-payment, to-notification, to-audit]
+    networks: [monitoring, dashboards, alerting, to-identity, to-wallet, to-payment, to-notification, to-audit]
     restart: unless-stopped
     deploy:
       resources:
@@ -213,6 +215,47 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Alertmanager groups, de-duplicates and routes what Prometheus fires (infra/alertmanager/alertmanager.yml). UI: dev only.
+  alertmanager:
+    networks: [alerting]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    image: prom/alertmanager:v0.27.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Where the simulation delivers alerts: records what Alertmanager sends, so the end-to-end alert chain can be proven without a
+  # real mailbox or chat workspace (infra/alertmanager/webhook_sink.py). A real deployment replaces this receiver.
+  webhook-sink:
+    networks: [alerting]
+    restart: unless-stopped
+    user: "65534:65534"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+    image: python:3.12-alpine
+    command: ["python", "/app/webhook_sink.py", "8080"]
+    volumes:
+      - ./infra/alertmanager/webhook_sink.py:/app/webhook_sink.py:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -475,4 +518,5 @@ volumes:
   grafana-data:
   loki-data:
   tempo-data:
+  alertmanager-data:
   alloy-data:

@@ -91,6 +91,16 @@ expect_blocked frontend loki 3100
 expect_blocked prometheus loki 3100
 expect_blocked prometheus alloy 12345
 
+echo "alerting: only Prometheus talks to Alertmanager; nothing else can reach it or the webhook receiver"
+expect_reachable prometheus alertmanager 9093
+for svc in identity-service wallet-service payment-service notification-service audit-service gateway; do
+  expect_blocked "$svc" alertmanager 9093
+  expect_blocked "$svc" webhook-sink 8080
+done
+expect_blocked grafana alertmanager 9093
+expect_blocked grafana webhook-sink 8080
+expect_blocked frontend alertmanager 9093
+
 echo "host: only the frontend serves traffic; infrastructure ports are loopback-only"
 # Output is discarded with a shell redirect, not `curl -o /dev/null`: with MSYS_NO_PATHCONV=1 (needed for docker paths on
 # Windows) Git Bash does not translate /dev/null for the native curl.exe, which then exits 23 and fails a healthy check.
@@ -99,14 +109,14 @@ if curl -fsS "http://localhost:${FRONTEND_HOST_PORT:-4200}/healthz" >/dev/null; 
 else
   echo "  FAIL  frontend not reachable on the host"; failed=1
 fi
-for service in gateway identity-service wallet-service payment-service notification-service audit-service loki alloy; do
+for service in gateway identity-service wallet-service payment-service notification-service audit-service loki alloy tempo webhook-sink; do
   if docker compose ps --format '{{.Ports}}' "$service" | grep -q -- '->'; then
     echo "  FAIL  $service publishes a port to the host"; failed=1
   else
     echo "  ok    $service publishes no host port"
   fi
 done
-for service in postgres rabbitmq redis prometheus grafana; do
+for service in postgres rabbitmq redis prometheus grafana alertmanager; do
   bindings=$(docker compose ps --format '{{.Ports}}' "$service" | tr ',' '\n' | grep -- '->' | sed -E 's/^ +//' || true)
   if echo "$bindings" | grep -vq '^127\.0\.0\.1:' && [ -n "$bindings" ]; then
     echo "  FAIL  $service publishes a port beyond loopback: $bindings"; failed=1

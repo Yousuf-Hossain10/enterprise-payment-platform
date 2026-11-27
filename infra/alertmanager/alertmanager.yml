@@ -1,0 +1,30 @@
+# Alertmanager: groups, de-duplicates and routes what Prometheus fires. The simulation delivers to a webhook (a small sink that
+# records what it receives - infra/alertmanager/webhook_sink.py), because the point is proving the chain works end to end,
+# not the channel: a real deployment swaps this receiver for e-mail, chat or a paging service and nothing upstream changes.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: webhook-sink
+  # One notification per alert name per service, not one per series; wait briefly so alerts that fire together are sent together.
+  group_by: [alertname, job]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: webhook-sink
+      # Critical alerts are repeated more often until someone deals with them.
+      repeat_interval: 1h
+
+receivers:
+  - name: webhook-sink
+    webhook_configs:
+      - url: http://webhook-sink:8080/alerts
+        send_resolved: true
+
+inhibit_rules:
+  # If a service is down, the error-rate / latency / pool alerts about it are noise caused by the same fact.
+  - source_matchers: [alertname="ServiceDown"]
+    target_matchers: [severity=~"warning|critical"]
+    equal: [job]

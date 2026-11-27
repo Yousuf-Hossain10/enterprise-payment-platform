@@ -62,7 +62,7 @@ The question from `ADR-Template-and-Starter-Log.md`: what are you actually gaini
 
 **Cons:**
 - Pull-request code runs on your machine with Docker-socket access — the exact exposure the decision avoids.
-- State accumulates between runs (images, volumes, ports, leftover containers); "works in CI" can come to mean "works on that machine in its current state". Observed even locally: two Compose stacks cannot coexist on a default Docker daemon because each uses 16 networks and the default address pools allow about 31.
+- State accumulates between runs (images, volumes, ports, leftover containers); "works in CI" can come to mean "works on that machine in its current state". Observed even locally: two Compose stacks cannot coexist on a default Docker daemon because each uses 17 networks and the default address pools allow about 31.
 - You become responsible for patching and capacity of CI itself.
 
 ### Option C: Everything GitHub-hosted, deploy by pulling manually
@@ -90,7 +90,7 @@ What self-hosting genuinely buys a solo project is narrow: reachability of the d
 - Releases are pinned by immutable `:<git sha>` tags (and a human-readable `:<version>`), pushed only by the release job; `local` is never pushed. Rollback redeploys images that already exist in the registry and does not require rebuilding old code.
 - **Rollback is only as safe as the schema allows**: the migration job only moves forward, so a release must be backward-compatible with the previous service version (expand/contract migrations) for a rollback to be safe. This is stated in `docs/CI-CD.md` and the PR template, and is a discipline, not something the pipeline can verify.
 - A self-hosted runner holds real deployment configuration on its machine and needs patching; switching it off between releases is a valid operating mode. For a public repository, "Require approval for all outside collaborators" for fork workflows should be on.
-- **Docker address-pool limit:** the Compose stack uses 16 networks (the price of the per-service network isolation in `docker-compose.yml`), and Docker's default pools allow about 31, so the dev stack and a second stack cannot run side by side on one default daemon (hit during the rollback rehearsal). A daemon setting (`default-address-pools`) lifts this; the rehearsal otherwise runs with the dev stack stopped.
+- **Docker address-pool limit:** the Compose stack uses 17 networks (the price of the per-service network isolation in `docker-compose.yml`), and Docker's default pools allow about 31, so the dev stack and a second stack cannot run side by side on one default daemon (hit during the rollback rehearsal). A daemon setting (`default-address-pools`) lifts this; the rehearsal otherwise runs with the dev stack stopped.
 - Not verified: the workflows have been linted (`actionlint`) and every script they call has been run locally, but none has run on GitHub; the first real run will be the first push to `main` containing them.
 
 ## Action Items

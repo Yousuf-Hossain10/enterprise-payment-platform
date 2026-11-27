@@ -33,7 +33,7 @@ Anything with a real alternative to weigh — which message broker, which passwo
 | ADR-0009 | State Management — NgRx vs. Angular Signals | 10 | Proposed |
 | ADR-0010 | Gateway — YARP vs. Ocelot | 10 | Proposed |
 | ADR-0014 | Self-Hosted vs. GitHub-Hosted CI Runners | 14 | Proposed |
-| ADR-0015 | Tracing Backend — Tempo vs. Jaeger | 15 | Pending |
+| ADR-0015 | Tracing Backend — Tempo vs. Jaeger | 15 | Proposed |
 | ADR-0017 | Load Testing Tool — k6 vs. Gatling vs. JMeter | 17 | Pending |
 | ADR-0018 | Risk Service — Fail-Open vs. Fail-Closed on Outage | 18 | Pending |
 | ADR-0019 | Reporting Service — Rebuild-on-Demand vs. Always-On Replica | 19 | Pending |

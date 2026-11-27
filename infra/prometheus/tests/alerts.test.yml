@@ -1,0 +1,203 @@
+# Unit tests for the alert rules (promtool test rules): synthetic metric series go in, and each rule must fire - with the right
+# labels and annotations - or stay silent. A rule that has never been seen to fire is a guess; a rule that fires on noise
+# gets muted. Every rule below has at least one case of each. Run with scripts/test-alert-rules.sh.
+rule_files:
+  - ../alerts/slo.yml
+  - ../alerts/rabbitmq-dlq.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- HighErrorRate -----------------------------------------------------------------------------------------------
+  - name: HighErrorRate fires when 9% of a busy service's requests are 5xx
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="gateway",http_route="/api/v1/payments",http_response_status_code="200"}'
+        values: '0+60x30'   # 1 request/s
+      - series: 'http_server_request_duration_seconds_count{job="gateway",http_route="/api/v1/payments",http_response_status_code="502"}'
+        values: '0+6x30'    # 0.1 request/s => ~9% of requests
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HighErrorRate
+        exp_alerts: []      # over the threshold, but pending: the 2 minutes the rule demands have not yet passed
+      - eval_time: 12m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: gateway
+            exp_annotations:
+              summary: "gateway: more than 5% of requests are failing with a 5xx"
+              description: "Sustained for 2 minutes over a 5 minute window. Open the service RED dashboard, then follow a failing request by correlation id in Loki and by trace in Tempo."
+
+  - name: HighErrorRate stays silent at 1% errors
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="gateway",http_route="/api/v1/payments",http_response_status_code="200"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_count{job="gateway",http_route="/api/v1/payments",http_response_status_code="500"}'
+        values: '0+0.6x30'  # ~1%
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - name: HighErrorRate stays silent for a single failure on an idle service (100% errors, but no traffic)
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="audit-service",http_route="/api/v1/audit",http_response_status_code="500"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'  # one failed request, then nothing
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - name: HighErrorRate ignores health probes and 4xx
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="wallet-service",http_route="/health/live",http_response_status_code="500"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_count{job="wallet-service",http_route="/api/v1/accounts",http_response_status_code="404"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_count{job="wallet-service",http_route="/api/v1/accounts",http_response_status_code="200"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  # ---- HighLatencyP95 ----------------------------------------------------------------------------------------------
+  - name: HighLatencyP95 fires when most requests take 2 seconds
+    interval: 1m
+    input_series:
+      # 1 request/s; the 1s bucket stays empty and the 2.5s bucket gets everything => p95 ~2.4s
+      - series: 'http_server_request_duration_seconds_bucket{job="payment-service",http_route="/api/v1/payments",le="1"}'
+        values: '0+0x30'
+      - series: 'http_server_request_duration_seconds_bucket{job="payment-service",http_route="/api/v1/payments",le="2.5"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_bucket{job="payment-service",http_route="/api/v1/payments",le="+Inf"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_count{job="payment-service",http_route="/api/v1/payments",http_response_status_code="200"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighLatencyP95
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: payment-service
+            exp_annotations:
+              summary: "payment-service: p95 latency is above the 1 second SLO"
+              description: "Sustained for 5 minutes. Check the Duration panel, the thread-pool queue and database pool utilisation, and slow spans in Tempo."
+
+  - name: HighLatencyP95 stays silent when requests are fast
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="payment-service",http_route="/api/v1/payments",le="0.1"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_bucket{job="payment-service",http_route="/api/v1/payments",le="+Inf"}'
+        values: '0+60x30'
+      - series: 'http_server_request_duration_seconds_count{job="payment-service",http_route="/api/v1/payments",http_response_status_code="200"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighLatencyP95
+        exp_alerts: []
+
+  # ---- DatabasePoolNearlyExhausted ---------------------------------------------------------------------------------
+  - name: DatabasePoolNearlyExhausted fires at 14 of 15 connections for 5 minutes
+    interval: 1m
+    input_series:
+      - series: 'db_client_connections_usage{job="wallet-service",state="used"}'
+        values: '14x20'
+      - series: 'db_client_connections_usage{job="wallet-service",state="idle"}'
+        values: '1x20'
+      - series: 'db_client_connections_max{job="wallet-service"}'
+        values: '15x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DatabasePoolNearlyExhausted
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: DatabasePoolNearlyExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: wallet-service
+            exp_annotations:
+              summary: "wallet-service: more than 80% of its database connection pool is in use"
+              description: "Sustained for 5 minutes. Requests will start waiting for a connection, then time out. Look for slow queries or a leaked connection before raising DB_POOL_SIZE."
+
+  - name: DatabasePoolNearlyExhausted stays silent at 5 of 15
+    interval: 1m
+    input_series:
+      - series: 'db_client_connections_usage{job="wallet-service",state="used"}'
+        values: '5x20'
+      - series: 'db_client_connections_max{job="wallet-service"}'
+        values: '15x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DatabasePoolNearlyExhausted
+        exp_alerts: []
+
+  # ---- ServiceDown -------------------------------------------------------------------------------------------------
+  - name: ServiceDown fires when a target stops answering for a minute
+    interval: 30s
+    input_series:
+      - series: 'up{job="notification-service",instance="notification-service:8080"}'
+        values: '1 1 1 1 0 0 0 0 0 0 0 0'
+      - series: 'up{job="gateway",instance="gateway:8080"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: notification-service
+              instance: "notification-service:8080"
+            exp_annotations:
+              summary: "notification-service is not answering Prometheus"
+              description: "The scrape has failed for 1 minute: the service is down or unreachable. Check docker compose ps and its logs in Loki."
+
+  # ---- QueueHasNoConsumers -----------------------------------------------------------------------------------------
+  - name: QueueHasNoConsumers fires for a queue with none, but never for a dead-letter queue
+    interval: 1m
+    input_series:
+      - series: 'rabbitmq_detailed_queue_consumers{job="rabbitmq",queue="audit.events"}'
+        values: '0x10'
+      - series: 'rabbitmq_detailed_queue_consumers{job="rabbitmq",queue="notification.events"}'
+        values: '1x10'
+      - series: 'rabbitmq_detailed_queue_consumers{job="rabbitmq",queue="audit.events.dlq"}'
+        values: '0x10'   # a DLQ has no consumers by design
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: QueueHasNoConsumers
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: rabbitmq
+              queue: audit.events
+            exp_annotations:
+              summary: "Queue audit.events has no consumers"
+              description: "Nothing is reading this queue; events are accumulating. The consuming service is down or has lost its broker connection."
+
+  # ---- DeadLetterQueueNotEmpty (rabbitmq-dlq.yml) ------------------------------------------------------------------
+  - name: DeadLetterQueueNotEmpty fires for a message that stays in a dead-letter queue
+    interval: 1m
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages_ready{job="rabbitmq",queue="audit.events.dlq"}'
+        values: '0 0 1x10'
+      - series: 'rabbitmq_detailed_queue_messages_ready{job="rabbitmq",queue="audit.events"}'
+        values: '5x12'    # a busy normal queue is not a dead-letter queue
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: DeadLetterQueueNotEmpty
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: rabbitmq
+              queue: audit.events.dlq
+            exp_annotations:
+              summary: "Dead-letter queue audit.events.dlq has messages"
+              description: "1 message(s) are waiting in audit.events.dlq."

@@ -64,6 +64,11 @@ jobs:
       - name: Environments differ only in tag, limits, log level, log rotation and published ports
         run: bash scripts/check-environment-parity.sh
 
+      # Unit tests for the alert rules (promtool): each rule must fire on synthetic bad data with the right labels and
+      # annotations, and stay silent on noise. Needs no running stack.
+      - name: Alert rules fire when they should and only then
+        run: bash scripts/test-alert-rules.sh
+
   stack:
     name: full stack and smoke test
     needs: [validate]
