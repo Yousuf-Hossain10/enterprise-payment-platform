@@ -1,0 +1,132 @@
+name: frontend
+
+# The Angular app: unit tests and a production build (which enforces the bundle budgets in angular.json), then the
+# end-to-end suite - a real browser driving the real, fully containerised stack, with the packaged frontend image
+# (nginx and its Content-Security-Policy) in front. Nothing is mocked; the e2e job is the same `docker compose up` a
+# developer runs, so a change that only breaks when the images are assembled fails here.
+#
+# `frontend` is the single status check branch protection requires.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: src/Frontend/payment-platform-ui
+
+env:
+  NODE_VERSION: "24"
+
+jobs:
+  unit-and-build:
+    name: unit tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/Frontend/payment-platform-ui/package-lock.json
+
+      # `ci` installs exactly what the lockfile says (and fails if package.json and the lockfile disagree);
+      # --ignore-scripts keeps third-party install scripts from running in the build.
+      - run: npm ci --ignore-scripts
+
+      - run: npx ng test --watch=false
+
+      # The default configuration is production: AOT, optimisation, and the size budgets (an overrun is an error).
+      - run: npm run build
+
+  e2e:
+    name: end-to-end (full stack in Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # The suite signs in far more often than a person would; the stack's real limit is 5 per minute per client.
+      LOGIN_RATE_LIMIT_PER_MINUTE: "100000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configuration (the committed local-dev values)
+        working-directory: .
+        run: cp .env.example .env
+
+      # Builds every image, runs the migration job, starts everything, and waits for each health check.
+      - name: Start the full stack
+        working-directory: .
+        run: docker compose up -d --build --wait
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/Frontend/payment-platform-ui/package-lock.json
+
+      - run: npm ci --ignore-scripts
+
+      # Playwright's own Chromium (the dev machines use the installed Edge). --with-deps installs the OS libraries.
+      - run: npx playwright install --with-deps chromium
+
+      - name: Run the end-to-end suite
+        run: npx playwright test
+        env:
+          CI: "true"
+          E2E_EXTERNAL_STACK: "1"
+          E2E_CHANNEL: chromium
+
+      - name: Upload Playwright report and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            src/Frontend/payment-platform-ui/playwright-report
+            src/Frontend/payment-platform-ui/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Collect container logs
+        if: failure()
+        working-directory: .
+        run: docker compose logs --no-color --timestamps > "$RUNNER_TEMP/compose.log" 2>&1 || true
+
+      - name: Upload container logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: ${{ runner.temp }}/compose.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        working-directory: .
+        run: docker compose down -v
+
+  frontend:
+    name: frontend
+    if: always()
+    needs: [unit-and-build, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require unit tests, the build and the end-to-end suite to have passed
+        working-directory: .
+        run: |
+          echo "unit-and-build: ${{ needs.unit-and-build.result }}"
+          echo "e2e:            ${{ needs.e2e.result }}"
+          [ "${{ needs.unit-and-build.result }}" = "success" ] && [ "${{ needs.e2e.result }}" = "success" ]

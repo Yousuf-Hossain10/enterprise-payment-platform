@@ -201,6 +201,9 @@ services:
     environment:
       <<: *dotnet-environment
       ConnectionStrings__IdentityDb: "Host=postgres;Port=5432;Database=identity;Username=identity_app;Password=${IDENTITY_DB_PASSWORD}"
+      # Failed-and-successful sign-ins allowed per client per minute. 5 is the production value; the end-to-end suite signs in far
+      # more often than a person would and sets LOGIN_RATE_LIMIT_PER_MINUTE higher for its throwaway stack (never in .env for real use).
+      LoginRateLimit__PermitLimit: ${LOGIN_RATE_LIMIT_PER_MINUTE:-5}
     image: payment-platform/identity-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build

@@ -8,7 +8,7 @@ import { request } from '@playwright/test';
  * not the cold start.
  */
 export default async function globalSetup(): Promise<void> {
-  const baseURL = 'http://localhost:4200';
+  const baseURL = process.env['E2E_BASE_URL'] ?? 'http://localhost:4200';
   const api = await request.newContext({ baseURL });
   const email = `e2e-warmup-${Date.now()}@example.com`;
   const password = 'a-long-enough-password';

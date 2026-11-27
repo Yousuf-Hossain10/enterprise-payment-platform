@@ -10,8 +10,16 @@ import { defineConfig } from '@playwright/test';
  * with no gitignored appsettings.Development.json. `npm run e2e` first builds and migrates (e2e/prepare.mjs).
  *
  * The browser is the Microsoft Edge already installed on the machine (channel 'msedge'), so no browser download is
- * needed; set E2E_CHANNEL=chrome (or unset it to use Playwright's own Chromium after `npx playwright install`).
+ * needed; set E2E_CHANNEL=chrome, or E2E_CHANNEL=chromium to use Playwright's own Chromium (after
+ * `npx playwright install chromium`, as CI does).
+ *
+ * E2E_EXTERNAL_STACK=1 runs the suite against a stack that is ALREADY up - the full Compose stack, with the packaged
+ * frontend image (nginx and its Content-Security-Policy) in front - instead of starting the services itself. That is
+ * what CI does (.github/workflows/frontend.yml), and it is the only mode in which the CSP tests do not skip.
+ * E2E_BASE_URL overrides where the app is served (default http://localhost:4200).
  */
+const externalStack = process.env['E2E_EXTERNAL_STACK'] === '1';
+const channelSetting = process.env['E2E_CHANNEL'] ?? 'msedge';
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
 const services = path.join(repoRoot, 'src', 'Services');
 const db = (name: string) => `Host=localhost;Port=34567;Database=${name};Username=payment_platform;Password=local-dev-payment-platform`;
@@ -36,16 +44,16 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: process.env['CI'] ? 1 : 0,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: process.env['CI'] ? [['list'], ['github'], ['html', { open: 'never' }]] : [['list'], ['html', { open: 'never' }]],
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: 'http://localhost:4200',
-    channel: process.env['E2E_CHANNEL'] ?? 'msedge',
+    baseURL: process.env['E2E_BASE_URL'] ?? 'http://localhost:4200',
+    channel: channelSetting === 'chromium' ? undefined : channelSetting,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: [
+  webServer: externalStack ? undefined : [
     dotnetService(path.join(services, 'Identity', 'Identity.Api'), 5182, {
       ConnectionStrings__IdentityDb: db('identity'),
       // The suite signs in far more often than a person would; production keeps the real limit (5 per minute).

@@ -102,5 +102,5 @@ test('an off-site returnUrl is ignored: signing in lands on the wallet, not on t
   await page.goto('/login?returnUrl=https%3A%2F%2Fevil.example%2Fphish');
   await signIn(page, email);
 
-  await expect(page).toHaveURL(/localhost:4200\/wallet$/);
+  await expect(page).toHaveURL(/\/wallet$/);
 });
