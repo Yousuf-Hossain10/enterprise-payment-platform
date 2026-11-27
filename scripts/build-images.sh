@@ -61,4 +61,4 @@ fi
 
 echo "==> built: ${built[*]:-none} (tag: $SHA${VERSION:+, $VERSION})"
 # The SHA, for scripts that need to refer to what was just built.
-[ -n "${GITHUB_OUTPUT:-}" ] && echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "sha=$SHA" >> "$GITHUB_OUTPUT"; fi

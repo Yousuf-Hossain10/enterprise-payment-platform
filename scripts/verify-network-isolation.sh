@@ -66,7 +66,9 @@ expect_blocked identity-service rabbitmq 5672   # Identity has no messaging, so 
 expect_blocked audit-service redis 6379
 
 echo "host: only the frontend serves traffic; infrastructure ports are loopback-only"
-if curl -fs -o /dev/null "http://localhost:${FRONTEND_HOST_PORT:-4200}/healthz"; then
+# Output is discarded with a shell redirect, not `curl -o /dev/null`: with MSYS_NO_PATHCONV=1 (needed for docker paths on
+# Windows) Git Bash does not translate /dev/null for the native curl.exe, which then exits 23 and fails a healthy check.
+if curl -fsS "http://localhost:${FRONTEND_HOST_PORT:-4200}/healthz" >/dev/null; then
   echo "  ok    frontend published on the host"
 else
   echo "  FAIL  frontend not reachable on the host"; failed=1
