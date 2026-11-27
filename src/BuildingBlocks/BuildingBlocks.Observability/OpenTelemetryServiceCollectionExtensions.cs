@@ -27,6 +27,9 @@ public static class OpenTelemetryServiceCollectionExtensions
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddRuntimeInstrumentation()
+                // Npgsql's connection-pool metrics (db_client_connections_usage / _max / _pending_requests ...): the only
+                // way to see a service running out of database connections before its requests start timing out.
+                .AddMeter("Npgsql")
                 .AddPrometheusExporter());
 
         services.AddHealthChecks();

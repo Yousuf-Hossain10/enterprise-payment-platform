@@ -230,6 +230,10 @@ services:
   # ---- Services ---------------------------------------------------------------------------------------------------
   # No ports are published for the backend services: they are reached through the gateway (and each other) on the
   # Compose network. Their images' own HEALTHCHECK (/health/live) is what `depends_on: service_healthy` waits on.
+  # Each service's Npgsql pool is capped at DB_POOL_SIZE (default 15) connections: five services with Npgsql's default maximum of
+  # 100 could ask for 500 connections from a Postgres that allows 97, so the server would refuse connections long before any
+  # pool looked full. 5 x 15 = 75 leaves headroom for the migration job and operators, and makes "pool utilisation" on the
+  # platform dashboard a real saturation signal.
   # Non-secret configuration (hostnames, routes, queue names) comes from each service's appsettings.json, which already
   # uses these Compose service names. Secrets (database and broker credentials, the JWT key) come from .env. Each service
   # connects to its own database as its own restricted role (<service>_app / audit_writer), never as the owner.
@@ -239,7 +243,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: *dotnet-environment
-      ConnectionStrings__IdentityDb: "Host=postgres;Port=5432;Database=identity;Username=identity_app;Password=${IDENTITY_DB_PASSWORD}"
+      ConnectionStrings__IdentityDb: "Host=postgres;Port=5432;Database=identity;Username=identity_app;Password=${IDENTITY_DB_PASSWORD};Maximum Pool Size=${DB_POOL_SIZE:-15}"
       # Failed-and-successful sign-ins allowed per client per minute. 5 is the production value; the end-to-end suite signs in far
       # more often than a person would and sets LOGIN_RATE_LIMIT_PER_MINUTE higher for its throwaway stack (never in .env for real use).
       LoginRateLimit__PermitLimit: ${LOGIN_RATE_LIMIT_PER_MINUTE:-5}
@@ -260,7 +264,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__WalletDb: "Host=postgres;Port=5432;Database=wallet;Username=wallet_app;Password=${WALLET_DB_PASSWORD}"
+      ConnectionStrings__WalletDb: "Host=postgres;Port=5432;Database=wallet;Username=wallet_app;Password=${WALLET_DB_PASSWORD};Maximum Pool Size=${DB_POOL_SIZE:-15}"
     image: ${IMAGE_PREFIX:-payment-platform}/wallet-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -280,7 +284,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__PaymentDb: "Host=postgres;Port=5432;Database=payment;Username=payment_app;Password=${PAYMENT_DB_PASSWORD}"
+      ConnectionStrings__PaymentDb: "Host=postgres;Port=5432;Database=payment;Username=payment_app;Password=${PAYMENT_DB_PASSWORD};Maximum Pool Size=${DB_POOL_SIZE:-15}"
     image: ${IMAGE_PREFIX:-payment-platform}/payment-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -302,7 +306,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__NotificationDb: "Host=postgres;Port=5432;Database=notification;Username=notification_app;Password=${NOTIFICATION_DB_PASSWORD}"
+      ConnectionStrings__NotificationDb: "Host=postgres;Port=5432;Database=notification;Username=notification_app;Password=${NOTIFICATION_DB_PASSWORD};Maximum Pool Size=${DB_POOL_SIZE:-15}"
     image: ${IMAGE_PREFIX:-payment-platform}/notification-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -322,7 +326,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD}"
+      ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD};Maximum Pool Size=${DB_POOL_SIZE:-15}"
     image: ${IMAGE_PREFIX:-payment-platform}/audit-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build

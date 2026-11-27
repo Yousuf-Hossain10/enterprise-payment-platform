@@ -82,6 +82,12 @@ Prometheus scrapes the six .NET services (`/metrics` on port 8080, job name = Co
 
 **Network placement.** Prometheus joins each service's own `to-<service>` network (hub-and-spoke, like the gateway) so it can scrape without the services being able to reach each other; Grafana sits on a `dashboards` network shared with Prometheus alone. `scripts/verify-network-isolation.sh` proves it: Prometheus reaches every service and RabbitMQ's metrics port but not Postgres; Grafana reaches Prometheus and nothing else. (That check found a real gap while building this: Grafana first shared the `monitoring` network with RabbitMQ and could reach the broker — now fixed.)
 
+**Platform overview** (`Platform / Platform overview`, uid `platform-overview`) answers "is the platform healthy, and if not, where": user-facing RED at the gateway (rate, 5xx share, p95), the **dead-lettered message count** (red above 0), scrape targets up; the same three signals per service; RabbitMQ queue depth, unacknowledged messages and consumers per queue; **database connection-pool utilisation** per service (Npgsql's `db_client_connections_usage` / `_max`, with amber and red bands at 70% and 90%), connections used and idle, and database command p95; thread-pool queue and in-flight requests. Every service dashboard links to it.
+
+**Pool metrics need the Npgsql meter.** `BuildingBlocks.Observability` subscribes to the `Npgsql` meter (a unit test fails if that line is removed: without it the pool panels go silently empty). Npgsql 8.0.9 exports usage, maximum and create time but no pending-requests count, so saturation is `used / max`.
+
+**Pool size is capped on purpose.** Each service's pool is limited to `DB_POOL_SIZE` (default 15) connections in its connection string. Npgsql's default maximum is 100 per pool, and five services could then ask Postgres (`max_connections` 100, 3 reserved) for 500 connections: the server would refuse them long before any pool looked full, so a "pool utilisation" panel would sit at 20% while requests failed. 5 x 15 = 75 leaves headroom for the migration job and operators. What is *not* monitored: Postgres's own connection count (there is no `postgres_exporter`), so a runaway client other than these five pools would not show.
+
 ## Operability Model (Phase 13)
 
 One table answers "how do we operate this, and what proves it works?" Every row is a script that can fail.

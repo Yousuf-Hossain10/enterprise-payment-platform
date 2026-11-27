@@ -147,6 +147,80 @@ def service_dashboard(job, title):
     }
 
 
+ALL_JOBS = "|".join(job for job, _ in SERVICES)
+
+
+def platform_dashboard():
+    """One screen for 'is the platform healthy, and if not, where': user-facing RED at the gateway, the same three signals
+    per service, the message broker, and database connection-pool saturation."""
+    all_sel = '{job=~"' + ALL_JOBS + '",' + NOT_PROBES + "}"
+    gw = selector("gateway")
+    gw5 = selector("gateway", 'http_response_status_code=~"5.."')
+    five = '{job=~"' + ALL_JOBS + '",' + NOT_PROBES + ',http_response_status_code=~"5.."}'
+
+    slow = [{"color": "green", "value": None}, {"color": "orange", "value": 0.5}, {"color": "red", "value": 1}]
+    errs = [{"color": "green", "value": None}, {"color": "orange", "value": 0.01}, {"color": "red", "value": 0.05}]
+    bad_if_any = [{"color": "green", "value": None}, {"color": "red", "value": 1}]
+    sat = [{"color": "green", "value": None}, {"color": "orange", "value": 0.7}, {"color": "red", "value": 0.9}]
+
+    panels = [
+        row(1, "What users experience (requests through the gateway)", 0),
+        stat(2, "Rate", f"sum(rate({DURATION}_count{gw}[$__rate_interval]))", 0, 1, w=5, unit="reqps", decimals=2),
+        stat(3, "Errors (5xx share)", f"(sum(rate({DURATION}_count{gw5}[$__rate_interval])) or vector(0)) / sum(rate({DURATION}_count{gw}[$__rate_interval]))",
+             5, 1, w=5, unit="percentunit", decimals=2, thresholds=errs),
+        stat(4, "Duration p95", quantile(0.95, "gateway"), 10, 1, w=5, unit="s", decimals=3, thresholds=slow),
+        stat(5, "Dead-lettered messages", 'sum(rabbitmq_detailed_queue_messages{queue=~".+[.]dlq"}) or vector(0)', 15, 1, w=5,
+             thresholds=bad_if_any, description="Events that failed every retry. Anything above 0 is a lost or stuck business event."),
+        stat(6, "Scrape targets up", "sum(up) / count(up)", 20, 1, w=4, unit="percentunit", decimals=0,
+             thresholds=[{"color": "red", "value": None}, {"color": "green", "value": 1}],
+             description="Share of Prometheus targets answering. Below 100% means a dashboard below may be missing data."),
+
+        row(7, "Each service (internal hops included)", 5),
+        timeseries(8, "Rate by service", [target(f"sum by (job) (rate({DURATION}_count{all_sel}[$__rate_interval]))", "{{job}}")],
+                   0, 6, w=8, unit="reqps"),
+        timeseries(9, "5xx share by service", [target(
+            f"(sum by (job) (rate({DURATION}_count{five}[$__rate_interval])) or (0 * sum by (job) (rate({DURATION}_count{all_sel}[$__rate_interval])))) / sum by (job) (rate({DURATION}_count{all_sel}[$__rate_interval]))",
+            "{{job}}")], 8, 6, w=8, unit="percentunit", description="Which service the failures come from."),
+        timeseries(10, "Duration p95 by service", [target(
+            f"histogram_quantile(0.95, sum by (le, job) (rate({DURATION}_bucket{all_sel}[$__rate_interval])))", "{{job}}")],
+            16, 6, w=8, unit="s"),
+
+        row(11, "Messaging (RabbitMQ)", 14),
+        timeseries(12, "Queue depth (ready)", [target("rabbitmq_detailed_queue_messages_ready", "{{queue}}")], 0, 15, w=8,
+                   description="Messages waiting for a consumer. Growing means consumers are slow or down."),
+        timeseries(13, "Unacknowledged (being processed)", [target("rabbitmq_detailed_queue_messages_unacked", "{{queue}}")], 8, 15, w=8),
+        timeseries(14, "Consumers per queue", [target("rabbitmq_detailed_queue_consumers", "{{queue}}")], 16, 15, w=8,
+                   description="A queue with 0 consumers is not being drained."),
+
+        row(15, "Database connection pools (Npgsql)", 23),
+        timeseries(16, "Pool utilisation", [target(
+            'sum by (job) (db_client_connections_usage{state="used"}) / sum by (job) (db_client_connections_max)', "{{job}}")],
+            0, 24, w=8, unit="percentunit", description="Connections in use / pool maximum. Near 100% and requests start waiting, then timing out."),
+        timeseries(17, "Connections in use and idle", [
+            target('sum by (job) (db_client_connections_usage{state="used"})', "{{job}} used", "A"),
+            target('sum by (job) (db_client_connections_usage{state="idle"})', "{{job}} idle", "B")], 8, 24, w=8),
+        timeseries(18, "Database command duration p95", [target(
+            "histogram_quantile(0.95, sum by (le, job) (rate(db_client_commands_duration_seconds_bucket[$__rate_interval])))", "{{job}}")],
+            16, 24, w=8, unit="s"),
+
+        row(19, "Process saturation", 32),
+        timeseries(20, "Thread pool queue length", [target("process_runtime_dotnet_thread_pool_queue_length", "{{job}}")], 0, 33, w=12),
+        timeseries(21, "In-flight requests", [target("sum by (job) (http_server_active_requests)", "{{job}}")], 12, 33, w=12),
+    ]
+    # pool utilisation panel gets amber/red bands so "near the limit" is visible without reading numbers
+    panels[15]["fieldConfig"]["defaults"]["thresholds"] = {"mode": "absolute", "steps": sat}
+    panels[15]["fieldConfig"]["defaults"]["custom"]["thresholdsStyle"] = {"mode": "line"}
+    panels[15]["fieldConfig"]["defaults"]["max"] = 1
+    return {
+        "uid": "platform-overview", "title": "Platform overview", "tags": ["payment-platform", "overview"],
+        "timezone": "browser", "schemaVersion": 39, "version": 1, "editable": False,
+        "refresh": "30s", "time": {"from": "now-1h", "to": "now"},
+        "links": [{"title": "Service dashboards", "type": "dashboards", "tags": ["red"], "asDropdown": True,
+                   "includeVars": False, "keepTime": True}],
+        "panels": panels,
+    }
+
+
 def write(folder, name, dashboard):
     path = os.path.join(OUT, folder)
     os.makedirs(path, exist_ok=True)
@@ -158,4 +232,5 @@ def write(folder, name, dashboard):
 if __name__ == "__main__":
     for job, title in SERVICES:
         write("Services", f"{job}.json", service_dashboard(job, title))
-    print(f"wrote {len(SERVICES)} service dashboards to {OUT}")
+    write("Platform", "platform-overview.json", platform_dashboard())
+    print(f"wrote {len(SERVICES)} service dashboards and the platform overview to {OUT}")
