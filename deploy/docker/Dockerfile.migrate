@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1
+#
+# The one-shot migration job: applies every service's EF Core migrations, as the database OWNER, then exits.
+# Application services never migrate at start-up and connect as restricted roles that could not (ADR-0021).
+#
+#   docker build -f deploy/docker/Dockerfile.migrate -t payment-platform/migrate:local .
+#
+# Each service's migrations are compiled into an EF "migration bundle": a single executable that carries the migrations
+# and nothing else, so this image needs no SDK, no source and no `dotnet ef` at run time - only the .NET runtime.
+# The build context is the repository root.
+
+ARG DOTNET_VERSION=8.0
+
+# ---- 1. Build the bundles --------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION}-alpine AS build
+WORKDIR /repo
+# Matches the EF Core version the services reference (8.0.x); the tool and the library must agree.
+RUN dotnet tool install --global dotnet-ef --version 8.0.11
+ENV PATH="${PATH}:/root/.dotnet/tools"
+COPY global.json ./
+COPY src/ src/
+# Framework-dependent: the bundles share the one ASP.NET runtime in the final image. (Self-contained bundles would each
+# carry their own copy - five of them made a 1.7 GB image.) One bundle per service that owns a database. The design-time factory in each Infrastructure project supplies the DbContext; the
+# connection string is passed when the bundle runs, never baked in.
+RUN set -eu; \
+    for service in Identity Wallet Payment Notification Audit; do \
+      project="src/Services/${service}/${service}.Infrastructure/${service}.Infrastructure.csproj"; \
+      dotnet ef migrations bundle --project "$project" --startup-project "$project" \
+        --configuration Release \
+        --output "/bundles/$(echo "$service" | tr 'A-Z' 'a-z')" --force; \
+    done
+
+# ---- 2. Runtime ------------------------------------------------------------------------------------------------
+# The services reference ASP.NET Core (through BuildingBlocks), so the bundles need that runtime, not just the base one.
+FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION}-alpine AS runtime
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="payment-platform migrate" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.source="https://github.com/Yousuf-Hossain10/enterprise-payment-platform"
+
+# Invariant globalization: Alpine ships no ICU, and nothing here depends on a locale.
+ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true
+WORKDIR /migrate
+# --chmod on COPY, not a later `RUN chmod`: changing permissions in a separate layer would store a second copy of every bundle.
+COPY --from=build --chmod=0555 /bundles/ ./bundles/
+COPY --chmod=0555 deploy/docker/migrate/run-migrations.sh ./run-migrations.sh
+# The runtime images ship an unprivileged `app` user; it needs database credentials, not any right over the container.
+USER app
+ENTRYPOINT ["./run-migrations.sh"]

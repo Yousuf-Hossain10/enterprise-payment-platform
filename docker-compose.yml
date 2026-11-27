@@ -50,6 +50,7 @@ x-rabbitmq-environment: &rabbitmq-environment
 #                                                       service-to-service call, Payment -> Wallet)
 #   data-<name>   one service <-> its datastores        a service reaches Postgres (and RabbitMQ if it uses it) but never
 #                                                       shares a network with another service
+#   data-migrate  the migration job <-> Postgres        the only thing that connects as the database owner
 #   monitoring    Prometheus <-> RabbitMQ               what Prometheus scrapes
 #   cache         Redis                                 nothing uses it yet; kept off every other network
 #
@@ -76,12 +77,13 @@ networks:
   data-payment:
   data-notification:
   data-audit:
+  data-migrate:
   monitoring:
   cache:
 
 services:
   postgres:
-    networks: [data-identity, data-wallet, data-payment, data-notification, data-audit]
+    networks: [data-identity, data-wallet, data-payment, data-notification, data-audit, data-migrate]
     restart: unless-stopped
     deploy:
       resources:
@@ -94,6 +96,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}
       POSTGRES_DB: payment_platform
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:?AUDIT_WRITER_PASSWORD is required - copy .env.example to .env}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?IDENTITY_DB_PASSWORD is required - copy .env.example to .env}
+      WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:?WALLET_DB_PASSWORD is required - copy .env.example to .env}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?PAYMENT_DB_PASSWORD is required - copy .env.example to .env}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD is required - copy .env.example to .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       # Runs once, on first start of an empty data volume: database-per-service.
@@ -164,18 +170,37 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # ---- Schema migration --------------------------------------------------------------------------------------------
+  # Runs once, as the database OWNER, applies every service's EF migrations, and exits. The services depend on it
+  # completing successfully (below), so none of them starts against an unmigrated or half-migrated database - and none
+  # of them connects as a role that could migrate even if asked to (ADR-0021).
+  migrate:
+    image: payment-platform/migrate:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.migrate
+    restart: "no"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required - copy .env.example to .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}
+    networks: [data-migrate]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # ---- Services ---------------------------------------------------------------------------------------------------
   # No ports are published for the backend services: they are reached through the gateway (and each other) on the
   # Compose network. Their images' own HEALTHCHECK (/health/live) is what `depends_on: service_healthy` waits on.
   # Non-secret configuration (hostnames, routes, queue names) comes from each service's appsettings.json, which already
-  # uses these Compose service names. Secrets (database and broker credentials, the JWT key) come from .env.
+  # uses these Compose service names. Secrets (database and broker credentials, the JWT key) come from .env. Each service
+  # connects to its own database as its own restricted role (<service>_app / audit_writer), never as the owner.
 
   identity-service:
     networks: [to-identity, data-identity]
     <<: *dotnet-service
     environment:
       <<: *dotnet-environment
-      ConnectionStrings__IdentityDb: "Host=postgres;Port=5432;Database=identity;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__IdentityDb: "Host=postgres;Port=5432;Database=identity;Username=identity_app;Password=${IDENTITY_DB_PASSWORD}"
     image: payment-platform/identity-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -183,6 +208,8 @@ services:
         PROJECT: src/Services/Identity/Identity.Api/Identity.Api.csproj
         APP_DLL: Identity.Api.dll
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
 
@@ -191,7 +218,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__WalletDb: "Host=postgres;Port=5432;Database=wallet;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__WalletDb: "Host=postgres;Port=5432;Database=wallet;Username=wallet_app;Password=${WALLET_DB_PASSWORD}"
     image: payment-platform/wallet-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -199,6 +226,8 @@ services:
         PROJECT: src/Services/Wallet/Wallet.Api/Wallet.Api.csproj
         APP_DLL: Wallet.Api.dll
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -209,7 +238,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__PaymentDb: "Host=postgres;Port=5432;Database=payment;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__PaymentDb: "Host=postgres;Port=5432;Database=payment;Username=payment_app;Password=${PAYMENT_DB_PASSWORD}"
     image: payment-platform/payment-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -217,6 +246,8 @@ services:
         PROJECT: src/Services/Payment/Payment.Api/Payment.Api.csproj
         APP_DLL: Payment.Api.dll
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -229,7 +260,7 @@ services:
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
-      ConnectionStrings__NotificationDb: "Host=postgres;Port=5432;Database=notification;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__NotificationDb: "Host=postgres;Port=5432;Database=notification;Username=notification_app;Password=${NOTIFICATION_DB_PASSWORD}"
     image: payment-platform/notification-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
@@ -237,6 +268,8 @@ services:
         PROJECT: src/Services/Notification/Notification.Api/Notification.Api.csproj
         APP_DLL: Notification.Api.dll
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -255,6 +288,8 @@ services:
         PROJECT: src/Services/Audit/Audit.Api/Audit.Api.csproj
         APP_DLL: Audit.Api.dll
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       rabbitmq:

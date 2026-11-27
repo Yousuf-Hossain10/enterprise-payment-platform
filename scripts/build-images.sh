@@ -42,6 +42,13 @@ for entry in "${SERVICES[@]}"; do
   built+=("$name")
 done
 
+if [[ -z "$FILTER" || "migrate" == *"$FILTER"* ]]; then
+  echo "==> $REGISTRY/migrate:$SHA"
+  docker build -f deploy/docker/Dockerfile.migrate --build-arg "GIT_SHA=$SHA" \
+    -t "$REGISTRY/migrate:$SHA" -t "$REGISTRY/migrate:local" .
+  built+=("migrate")
+fi
+
 if [[ -z "$FILTER" || "frontend" == *"$FILTER"* ]] && [ -f deploy/docker/Dockerfile.frontend ]; then
   echo "==> $REGISTRY/frontend:$SHA"
   docker build -f deploy/docker/Dockerfile.frontend --build-arg "GIT_SHA=$SHA" \

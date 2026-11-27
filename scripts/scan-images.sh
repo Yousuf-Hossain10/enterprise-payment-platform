@@ -13,7 +13,7 @@ set -euo pipefail
 
 PREFIX="${IMAGE_PREFIX:-payment-platform}"
 TAG="${IMAGE_TAG:-local}"
-IMAGES=(identity-service wallet-service payment-service notification-service audit-service gateway frontend)
+IMAGES=(identity-service wallet-service payment-service notification-service audit-service gateway frontend migrate)
 
 # Stops Git Bash on Windows from rewriting the docker.sock mount path.
 export MSYS_NO_PATHCONV=1

@@ -18,7 +18,8 @@ This is the outline defined in `Phase4-17_Breakdown_and_Security_Model.md`, popu
 
 ## 3. Secrets Management
 
-- **Local/dev:** plaintext credentials in `docker-compose.yml` (infrastructure, Phase 3) moving to a gitignored `.env` file with a committed `.env.example` (Phase 12). This is an accepted risk at this project stage — the local Compose stack (see `Deployment-Strategy.md`) is single-user with no external exposure.
+- **Local/dev:** credentials live in a gitignored `.env` file with a committed `.env.example` of local-dev values; `docker-compose.yml` contains no secret and refuses to start if one is missing (Phase 12).
+- **Database privilege separation (Phase 13, ADR-0021):** the database *owner* credentials are used only by the one-shot migration job. Each service connects to its own database as its own restricted role (`identity_app`, `wallet_app`, `payment_app`, `notification_app`, `audit_writer`): it cannot change the schema, cannot connect to any other service's database, and Audit's role is append-only (`SELECT`/`INSERT`; triggers also reject `UPDATE`/`DELETE`/`TRUNCATE`). A compromised service is therefore limited to the rows it legitimately handles. Proven by `scripts/verify-database-roles.sh`. This is an accepted risk at this project stage — the local Compose stack (see `Deployment-Strategy.md`) is single-user with no external exposure.
 - **What a real production system would do instead:** a secrets manager (Vault, a cloud KMS or secrets service) with rotation and audited access, rather than env files. Not implemented — standing one up for a solo local-only project would be infrastructure cosplay without a real secret-rotation need to justify it; noted here as a known simulation gap.
 - CI/CD secret handling (how GitHub Actions accesses deploy credentials without printing them to logs) is defined in Phase 14 once the pipeline exists.
 

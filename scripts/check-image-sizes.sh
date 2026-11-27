@@ -8,6 +8,9 @@
 #                       (The tutorial's example "150 MB" is not reachable without trimming/self-contained
 #                       publishing, which is unsafe for reflection-heavy EF Core / Serilog / OpenTelemetry.)
 #   frontend       100  nginx (unprivileged, Alpine) plus a ~1 MB static bundle.
+#   migrate        400  The same ASP.NET runtime (~180 MB) plus five EF migration bundles of ~30 MB each. A one-shot job,
+#                       not a running service, so nothing a request can reach; the budget still catches a bundle that
+#                       suddenly doubles.
 #
 #   scripts/check-image-sizes.sh            # checks the :local tag
 #   IMAGE_TAG=abc123 scripts/check-image-sizes.sh
@@ -17,6 +20,7 @@ PREFIX="${IMAGE_PREFIX:-payment-platform}"
 TAG="${IMAGE_TAG:-local}"
 DOTNET_BUDGET_MB=200
 FRONTEND_BUDGET_MB=100
+MIGRATE_BUDGET_MB=400
 
 declare -A BUDGETS=(
   [identity-service]=$DOTNET_BUDGET_MB
@@ -26,11 +30,12 @@ declare -A BUDGETS=(
   [audit-service]=$DOTNET_BUDGET_MB
   [gateway]=$DOTNET_BUDGET_MB
   [frontend]=$FRONTEND_BUDGET_MB
+  [migrate]=$MIGRATE_BUDGET_MB
 )
 
 failed=0
 printf '%-24s %10s %10s  %s\n' IMAGE SIZE_MB BUDGET_MB RESULT
-for name in identity-service wallet-service payment-service notification-service audit-service gateway frontend; do
+for name in identity-service wallet-service payment-service notification-service audit-service gateway frontend migrate; do
   image="$PREFIX/$name:$TAG"
   # `docker images` reports the unpacked on-disk size, which is what the budgets below are expressed in.
   # (`docker image inspect .Size` reports the much smaller COMPRESSED size on newer image stores - the wrong measure.)

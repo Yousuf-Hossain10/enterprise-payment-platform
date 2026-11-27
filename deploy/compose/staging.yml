@@ -3,6 +3,8 @@
 # rotated container logs, and no infrastructure ports published.
 # Differs from the other environments only in: image tag, log level, log rotation.
 services:
+  migrate:
+    image: payment-platform/migrate:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
   identity-service:
     image: payment-platform/identity-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:

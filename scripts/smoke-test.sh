@@ -3,7 +3,7 @@
 # proxy -> gateway): register -> sign in -> open account -> fund -> pay -> capture, then proof that the asynchronous half
 # worked (Notification sent, Audit recorded, nothing dead-lettered) and that the network isolation holds.
 #
-#   docker compose up -d --build && scripts/migrate-local.sh     # first time on a fresh volume
+#   docker compose up -d --build      # the migrate job creates the schema before any service starts
 #   scripts/smoke-test.sh
 #
 # Exits non-zero on the first failed expectation. Leaves its test user and payment behind (they are tagged "smoke").

@@ -106,21 +106,33 @@ The script makes 41 connection attempts from inside the running containers — e
 
 **Known limits** (both worth stating plainly rather than leaving to be discovered):
 
-- **One Postgres instance.** Network isolation cannot stop a service connecting to another service's *database*, because they are all databases on the same server. Separation there is credentials, and today every service except Audit connects as the same owner role. Per-service database roles (each able to reach only its own database) are the fix and belong with Phase 16's hardening.
+- **One Postgres instance.** Network isolation cannot stop a service connecting to another service's *database*, because they are all databases on the same server. Separation there is credentials: each service has its own restricted role that can connect only to its own database (see Migrations and Database Roles above; proven by `scripts/verify-database-roles.sh`).
 - **Pair networks are bidirectional.** Payment and Wallet share `to-wallet`, so Wallet can open a connection to Payment as well as the reverse. The callee authenticates every call by its JWT, so reachability alone grants nothing.
 - **Egress.** The `data-*` networks are not `internal` (the host-published infrastructure ports need that), so a service can still make outbound connections. Phase 13's per-environment overrides are the place to publish those ports only locally and make everything `internal` elsewhere.
+
+## Migrations and Database Roles (Phase 13, ADR-0021)
+
+Schema changes are applied by a **one-shot `migrate` job**, never by a service starting up, and services connect as **restricted per-service roles** that could not apply them anyway.
+
+- **The job** (`deploy/docker/Dockerfile.migrate`, `deploy/docker/migrate/run-migrations.sh`): one EF migration bundle per database-owning service, run in turn as the database **owner**, stopping at the first failure. Re-running is safe (applied migrations are skipped). It sits on its own `data-migrate` network with Postgres and is the only container given the owner credentials (`POSTGRES_USER` / `POSTGRES_PASSWORD`).
+- **Ordering:** every database-owning service has `depends_on: migrate: condition: service_completed_successfully`, so none starts against an unmigrated or half-migrated database. Proven by forcing a wrong owner password: the job exited 1, Compose reported `service "migrate" didn't complete successfully`, and the dependent service stayed down.
+- **Roles** (`infra/postgres-init/01-create-databases.sh`, created when the Postgres volume is first initialised): `identity_app`, `wallet_app`, `payment_app`, `notification_app` and `audit_writer`. Each can `CONNECT` only to its own database, cannot `CREATE`/`ALTER`/`DROP`/`TRUNCATE`, and gets DML on tables the owner creates later (`ALTER DEFAULT PRIVILEGES`); `audit_writer` is `SELECT`/`INSERT` only. Passwords: `*_DB_PASSWORD` and `AUDIT_WRITER_PASSWORD` in `.env`.
+- **Proof:** `scripts/verify-database-roles.sh` attempts what each role must not do (and what it must) and checks from `pg_stat_activity` that each service is connected as its own role and none as the owner. This closes the shared-owner-role gap noted under Network Isolation below.
+- **Existing volumes** from before this change have no `*_app` roles: use `docker compose down -v` locally. The migration image is built by `scripts/build-images.sh`, covered by the size budget (400 MB) and the Trivy scan, and in staging/prod is pinned to `IMAGE_TAG` like the services.
+
+```bash
+docker compose run --rm migrate      # re-run the migrations by hand (idempotent)
+```
 
 ## Full-Stack Smoke Test (Phase 12)
 
 ```bash
 cp .env.example .env
-docker compose up -d postgres rabbitmq
-scripts/migrate-local.sh            # until Phase 13's migration job: creates the tables
-docker compose up -d --build
+docker compose up -d --build          # builds, migrates (migrate job), then starts everything
 scripts/smoke-test.sh
 ```
 
-The services do not migrate themselves, so on an empty database they fail fast (the outbox dispatcher cannot find its table) and restart until the schema exists; running the migrations first avoids the churn. Phase 13 replaces `migrate-local.sh` with a one-shot job in the Compose file so a plain `docker compose up` is enough. `smoke-test.sh` asserts: every service healthy; register, sign-in, open account, fund 100, pay 30, capture (replay is idempotent), balance exactly 70; unauthenticated calls and the Wallet debit endpoint are refused at the gateway; Notification sent and Audit recorded the events; nothing in any dead-letter queue; and the network checks above. It was also run against a stopped Notification service to prove it fails when it should.
+On an empty volume the `migrate` job creates the tables and exits before any service starts, so a plain `up` is enough. `smoke-test.sh` asserts: every service healthy; register, sign-in, open account, fund 100, pay 30, capture (replay is idempotent), balance exactly 70; unauthenticated calls and the Wallet debit endpoint are refused at the gateway; Notification sent and Audit recorded the events; nothing in any dead-letter queue; and the network checks above. It was also run against a stopped Notification service to prove it fails when it should.
 
 ## Rollout Strategy
 
