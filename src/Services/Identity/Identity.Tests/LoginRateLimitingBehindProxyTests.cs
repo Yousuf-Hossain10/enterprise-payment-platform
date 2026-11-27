@@ -1,4 +1,5 @@
 using System.Net;
+using BuildingBlocks.Common;
 using Identity.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;

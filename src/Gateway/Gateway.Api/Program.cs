@@ -22,10 +22,15 @@ builder.Services.AddPlatformJwtAuthentication();
 // unreachable) an RFC 7807 problem+json body, per docs/API-Guidelines.md.
 builder.Services.AddProblemDetails();
 
-builder.Services.AddHealthChecks();
+// Behind the frontend's nginx the connecting address is always the proxy's. Trusting X-Forwarded-For from that
+// proxy (and only from configured networks - see "ForwardedHeaders" in appsettings.json) restores the real client
+// address, which YARP then forwards to the services (Identity's per-client login rate limit depends on it).
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
 
+builder.Services.AddHealthChecks();
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseStatusCodePages();
 app.UseCorrelationId();
 app.UseAuthentication();

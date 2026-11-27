@@ -117,6 +117,87 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  payment-service:
+    <<: *dotnet-service
+    image: payment-platform/payment-service:local
+    build:
+      <<: *dotnet-build
+      args:
+        PROJECT: src/Services/Payment/Payment.Api/Payment.Api.csproj
+        APP_DLL: Payment.Api.dll
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+
+  notification-service:
+    <<: *dotnet-service
+    image: payment-platform/notification-service:local
+    build:
+      <<: *dotnet-build
+      args:
+        PROJECT: src/Services/Notification/Notification.Api/Notification.Api.csproj
+        APP_DLL: Notification.Api.dll
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  audit-service:
+    <<: *dotnet-service
+    image: payment-platform/audit-service:local
+    build:
+      <<: *dotnet-build
+      args:
+        PROJECT: src/Services/Audit/Audit.Api/Audit.Api.csproj
+        APP_DLL: Audit.Api.dll
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # The single entry point to the backend. Validates the JWT at the edge and routes by path; nothing else is reachable
+  # from outside (the Wallet debit/credit endpoints are not routed at all). Not published to the host: the frontend's
+  # nginx proxies /api here, so the browser sees one origin.
+  gateway:
+    <<: *dotnet-service
+    image: payment-platform/gateway:local
+    build:
+      <<: *dotnet-build
+      args:
+        PROJECT: src/Gateway/Gateway.Api/Gateway.Api.csproj
+        APP_DLL: Gateway.Api.dll
+    depends_on:
+      identity-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      audit-service:
+        condition: service_healthy
+
+  # The Angular app plus the /api proxy to the gateway. The only service published to the host: http://localhost:4200
+  frontend:
+    image: payment-platform/frontend:local
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.frontend
+    environment:
+      GATEWAY_URL: http://gateway:8080
+    ports:
+      - "4200:8080"
+    depends_on:
+      gateway:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   rabbitmq-data:
