@@ -29,6 +29,8 @@ function dotnetService(project: string, port: number, env: Record<string, string
 
 export default defineConfig({
   testDir: './e2e/tests',
+  // One full journey before the first test, so cold-start costs are not charged to whichever test goes first.
+  globalSetup: './e2e/global-setup.ts',
   // One user journey after another: the tests share one database and money-moving state is easier to reason
   // about when only one test at a time is acting on it.
   workers: 1,

@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+#
+# The Angular frontend, served by nginx running as a non-root user, with /api proxied to the gateway so the browser
+# sees a single origin. Build context: the repository root.
+#
+#   docker build -f deploy/docker/Dockerfile.frontend -t payment-platform/frontend:local .
+#
+# Run (the gateway address is configuration, not baked in):
+#   docker run -p 4200:8080 -e GATEWAY_URL=http://gateway:8080 payment-platform/frontend:local
+# It must run on a user-defined network (as in Compose) so Docker's embedded DNS resolves `gateway`; elsewhere set
+# GATEWAY_RESOLVER to a DNS server that can.
+#
+# With a read-only root filesystem (recommended) nginx needs writable scratch space for what it generates at start,
+# owned by the nginx user (uid 101) - a root-owned tmpfs would leave it unable to write its generated config:
+#   --read-only --tmpfs /tmp:uid=101,gid=101 --tmpfs /var/cache/nginx:uid=101,gid=101 --tmpfs /etc/nginx/conf.d:uid=101,gid=101
+
+ARG NODE_VERSION=24
+
+# ---- 1. Build ---------------------------------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-alpine AS build
+WORKDIR /app
+# Dependency manifests first: the (slow) install layer is reused until package.json / package-lock.json change.
+COPY src/Frontend/payment-platform-ui/package.json src/Frontend/payment-platform-ui/package-lock.json ./
+# `ci` installs exactly what the lockfile says (reproducible); --ignore-scripts keeps third-party install scripts from
+# running inside the build.
+RUN npm ci --ignore-scripts
+COPY src/Frontend/payment-platform-ui/ ./
+RUN npm run build
+
+# ---- 2. Runtime -------------------------------------------------------------------------------------------------
+# nginx-unprivileged runs as an unprivileged user and listens on 8080 (an unprivileged process cannot bind port 80).
+FROM nginxinc/nginx-unprivileged:1.30-alpine-slim AS runtime
+ARG GIT_SHA=unknown
+
+# Pick up security fixes published since the base image was built (the Trivy scan, scripts/scan-images.sh, is what
+# proves it worked). `apk upgrade` alone is not enough for nginx: the base image installs it pinned to the exact
+# version it was built with, so an unpinned `apk add --upgrade nginx` is what lets it move to the patched release.
+# The base runs as uid 101, so switch to root for this one step and back.
+USER root
+RUN apk add --no-cache --upgrade nginx && apk upgrade --no-cache
+USER 101
+
+LABEL org.opencontainers.image.title="payment-platform frontend" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.source="https://github.com/Yousuf-Hossain10/enterprise-payment-platform"
+
+# The entrypoint renders /etc/nginx/templates/*.template, substituting only variables whose names start with GATEWAY_.
+ENV GATEWAY_URL=http://gateway:8080 \
+    GATEWAY_RESOLVER=127.0.0.11 \
+    NGINX_ENVSUBST_FILTER=GATEWAY_
+
+COPY deploy/docker/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY deploy/docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist/payment-platform-ui/browser /usr/share/nginx/html
+
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
