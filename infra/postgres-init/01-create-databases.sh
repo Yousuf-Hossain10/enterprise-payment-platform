@@ -11,9 +11,9 @@ done
 # The Audit Service's runtime role: it can only SELECT and INSERT into AuditEntries
 # (the grant is applied by the Audit migration). Migrations run as the owner
 # ($POSTGRES_USER); the running service connects as audit_writer, which has no way to
-# UPDATE or DELETE audit history. Local-dev-only password, per docs/Security-Model.md.
+# UPDATE or DELETE audit history. The password comes from .env (AUDIT_WRITER_PASSWORD).
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-SQL
-	CREATE ROLE audit_writer LOGIN PASSWORD 'local-dev-audit-writer';
+	CREATE ROLE audit_writer LOGIN PASSWORD '${AUDIT_WRITER_PASSWORD:?AUDIT_WRITER_PASSWORD is required}';
 	GRANT CONNECT ON DATABASE audit TO audit_writer;
 SQL
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname audit \

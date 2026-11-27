@@ -84,7 +84,20 @@ Every deployable has an image, built by `scripts/build-images.sh` and tagged wit
 
 ## Required Environment Variables & Secrets
 
-Everything below is local-dev-only plaintext, per `Security-Model.md` §3 — none of it is meant to survive past a throwaway local stack. From Phase 12 these move into a gitignored `.env` file with a committed `.env.example`.
+Every secret the Compose stack uses lives in a gitignored `.env` at the repo root; the committed `.env.example` lists every variable with a local-development value. A fresh clone runs `cp .env.example .env`. `docker-compose.yml` holds **no** secret: it refers to `${VARIABLE:?message}`, so Compose refuses to start with a clear error if a value is missing rather than running with a blank. The values in `.env.example` are local-dev-only plaintext, per `Security-Model.md` §3 — they protect nothing and none of them is meant to survive past a throwaway local stack; a real environment takes its values from a secret store.
+
+Services receive them as environment variables that override the matching `appsettings.json` keys (`Jwt__SigningKey` → `Jwt:SigningKey`, `ConnectionStrings__WalletDb`, `RabbitMq__Password`, ...). `appsettings.json` keeps the same local values for running a service from the IDE, where Compose is not involved; hostnames and routes (not secrets) stay there.
+
+| Variable | Used by |
+|---|---|
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | Postgres; every service's connection string except Audit's |
+| `AUDIT_WRITER_PASSWORD` | the `audit_writer` role (created by `infra/postgres-init/`) and Audit's connection string |
+| `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | RabbitMQ; Wallet, Payment, Notification and Audit |
+| `REDIS_PASSWORD` | Redis |
+| `JWT_SIGNING_KEY` | Identity signs with it; the gateway and every service verify with it — must match everywhere |
+| `*_HOST_PORT` | host-side published ports (defaults match the table above) |
+
+The init script only runs on a new Postgres volume, so changing `AUDIT_WRITER_PASSWORD` later needs `ALTER ROLE audit_writer PASSWORD '...'` or `docker compose down -v`.
 
 ### Postgres
 
@@ -107,7 +120,7 @@ Everything below is local-dev-only plaintext, per `Security-Model.md` §3 — no
 
 ### Not yet provisioned (later phases)
 
-- **Identity/JWT** — signing key (or reference to where it's stored — never in `appsettings.json`), token TTLs.
+- **Identity/JWT** — token TTLs (the signing key is `JWT_SIGNING_KEY` in `.env`).
 - **Observability** — OTLP exporter endpoint (Tempo); Prometheus is live today, Grafana/Loki/Tempo land in Phase 15.
 - **Gateway** — per-service base URLs for YARP routing (Compose service names). Phase 10.
 

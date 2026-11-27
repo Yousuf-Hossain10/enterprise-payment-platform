@@ -18,25 +18,34 @@ x-dotnet-build: &dotnet-build
   context: .
   dockerfile: deploy/docker/Dockerfile.dotnet
 
+# Settings shared by every .NET service. Values come from .env (see .env.example); they override the matching keys in
+# each service's appsettings.json (ConfigurationKey__Section maps to Section:Key), so no secret lives in this file.
 x-dotnet-service: &dotnet-service
   environment: &dotnet-environment
     ASPNETCORE_ENVIRONMENT: Production
+    Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required - copy .env.example to .env}
+
+# Services that talk to the broker.
+x-rabbitmq-environment: &rabbitmq-environment
+  RabbitMq__UserName: ${RABBITMQ_USER:?RABBITMQ_USER is required - copy .env.example to .env}
+  RabbitMq__Password: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required - copy .env.example to .env}
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: payment_platform
-      POSTGRES_PASSWORD: local-dev-payment-platform
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required - copy .env.example to .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}
       POSTGRES_DB: payment_platform
+      AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:?AUDIT_WRITER_PASSWORD is required - copy .env.example to .env}
     ports:
-      - "34567:5432"
+      - "${POSTGRES_HOST_PORT:-34567}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       # Runs once, on first start of an empty data volume: database-per-service.
       - ./infra/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U payment_platform -d payment_platform"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d payment_platform"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -44,12 +53,12 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     environment:
-      RABBITMQ_DEFAULT_USER: payment_platform
-      RABBITMQ_DEFAULT_PASS: local-dev-rabbitmq
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER is required - copy .env.example to .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required - copy .env.example to .env}
     ports:
-      - "35672:5672"     # AMQP
-      - "35673:15672"    # management UI -> http://localhost:35673
-      - "35692:15692"    # Prometheus metrics
+      - "${RABBITMQ_AMQP_HOST_PORT:-35672}:5672"       # AMQP
+      - "${RABBITMQ_UI_HOST_PORT:-35673}:15672"        # management UI -> http://localhost:35673
+      - "${RABBITMQ_METRICS_HOST_PORT:-35692}:15692"   # Prometheus metrics
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -60,13 +69,16 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--requirepass", "local-dev-redis"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - copy .env.example to .env}
+    # Shell form so the password comes from the environment instead of being written into this file.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     ports:
-      - "36379:6379"
+      - "${REDIS_HOST_PORT:-36379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "local-dev-redis", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -76,7 +88,7 @@ services:
   prometheus:
     image: prom/prometheus:v2.55.1
     ports:
-      - "39090:9090"
+      - "${PROMETHEUS_HOST_PORT:-39090}:9090"
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/alerts:/etc/prometheus/alerts:ro
@@ -88,11 +100,14 @@ services:
   # ---- Services ---------------------------------------------------------------------------------------------------
   # No ports are published for the backend services: they are reached through the gateway (and each other) on the
   # Compose network. Their images' own HEALTHCHECK (/health/live) is what `depends_on: service_healthy` waits on.
-  # Configuration (connection strings, broker address, JWT settings) comes from each service's appsettings.json, which
-  # already uses these Compose service names; Phase 12 Day 59 moves the secrets into .env.
+  # Non-secret configuration (hostnames, routes, queue names) comes from each service's appsettings.json, which already
+  # uses these Compose service names. Secrets (database and broker credentials, the JWT key) come from .env.
 
   identity-service:
     <<: *dotnet-service
+    environment:
+      <<: *dotnet-environment
+      ConnectionStrings__IdentityDb: "Host=postgres;Port=5432;Database=identity;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
     image: payment-platform/identity-service:local
     build:
       <<: *dotnet-build
@@ -105,6 +120,9 @@ services:
 
   wallet-service:
     <<: *dotnet-service
+    environment:
+      <<: [*dotnet-environment, *rabbitmq-environment]
+      ConnectionStrings__WalletDb: "Host=postgres;Port=5432;Database=wallet;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
     image: payment-platform/wallet-service:local
     build:
       <<: *dotnet-build
@@ -119,6 +137,9 @@ services:
 
   payment-service:
     <<: *dotnet-service
+    environment:
+      <<: [*dotnet-environment, *rabbitmq-environment]
+      ConnectionStrings__PaymentDb: "Host=postgres;Port=5432;Database=payment;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
     image: payment-platform/payment-service:local
     build:
       <<: *dotnet-build
@@ -135,6 +156,9 @@ services:
 
   notification-service:
     <<: *dotnet-service
+    environment:
+      <<: [*dotnet-environment, *rabbitmq-environment]
+      ConnectionStrings__NotificationDb: "Host=postgres;Port=5432;Database=notification;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
     image: payment-platform/notification-service:local
     build:
       <<: *dotnet-build
@@ -149,6 +173,9 @@ services:
 
   audit-service:
     <<: *dotnet-service
+    environment:
+      <<: [*dotnet-environment, *rabbitmq-environment]
+      ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD}"
     image: payment-platform/audit-service:local
     build:
       <<: *dotnet-build
@@ -166,6 +193,7 @@ services:
   # nginx proxies /api here, so the browser sees one origin.
   gateway:
     <<: *dotnet-service
+    environment: *dotnet-environment
     image: payment-platform/gateway:local
     build:
       <<: *dotnet-build
@@ -193,7 +221,7 @@ services:
     environment:
       GATEWAY_URL: http://gateway:8080
     ports:
-      - "4200:8080"
+      - "${FRONTEND_HOST_PORT:-4200}:8080"
     depends_on:
       gateway:
         condition: service_healthy
