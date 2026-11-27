@@ -1,0 +1,68 @@
+# syntax=docker/dockerfile:1
+#
+# One Dockerfile for every .NET service in the monorepo (Identity, Wallet, Payment, Notification, Audit and the
+# Gateway): they are built and run identically, differing only in which project is published, so a shared file
+# cannot drift between services the way six copies would.
+#
+#   docker build -f deploy/docker/Dockerfile.dotnet \
+#     --build-arg PROJECT=src/Services/Wallet/Wallet.Api/Wallet.Api.csproj \
+#     --build-arg APP_DLL=Wallet.Api.dll \
+#     -t payment-platform/wallet-service:local .
+#
+# (or `scripts/build-images.sh` to build them all, tagged with the git commit.) The build context is the
+# repository root, because services reference the shared BuildingBlocks projects.
+
+ARG DOTNET_VERSION=8.0
+
+# ---- 1. Project files only -------------------------------------------------------------------------------------
+# `dotnet restore` needs just the .csproj files. Keeping them in their own stage means the (slow, network-bound)
+# restore layer below is reused until a project file or package reference actually changes - not on every code edit.
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION}-alpine AS manifests
+WORKDIR /repo
+COPY src/ src/
+RUN find src -type f ! -name '*.csproj' -delete && find src -type d -empty -delete
+
+# ---- 2. Build and publish --------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION}-alpine AS build
+ARG PROJECT
+WORKDIR /repo
+COPY global.json ./
+COPY --from=manifests /repo/src src
+RUN dotnet restore "${PROJECT}"
+COPY src/ src/
+# --no-restore: the restore above is the cached one. UseAppHost=false: run with `dotnet <dll>`, no native launcher.
+RUN dotnet publish "${PROJECT}" -c Release -o /app --no-restore -p:UseAppHost=false
+
+# ---- 3. Runtime ------------------------------------------------------------------------------------------------
+# The ASP.NET runtime on Alpine (small), not the SDK: no compiler, no build tools, nothing to attack that the
+# service does not need.
+FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION}-alpine AS runtime
+ARG APP_DLL
+ARG GIT_SHA=unknown
+
+LABEL org.opencontainers.image.title="payment-platform ${APP_DLL}" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.source="https://github.com/Yousuf-Hossain10/enterprise-payment-platform"
+
+ENV APP_DLL=${APP_DLL} \
+    # Port 8080, not 80: an unprivileged process cannot bind below 1024.
+    ASPNETCORE_HTTP_PORTS=8080 \
+    # Alpine has no ICU by default; invariant globalization avoids both the dependency and a startup failure.
+    # The services use invariant formatting throughout, so nothing depends on a locale.
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true \
+    DOTNET_EnableDiagnostics=0
+
+WORKDIR /app
+COPY --from=build /app .
+
+# The runtime images ship an unprivileged `app` user. Running as it means a compromised service cannot write to
+# the image, install packages, or touch anything root-owned.
+USER app
+EXPOSE 8080
+
+# Every service exposes /health/live (BuildingBlocks.Observability): "the process is up and serving".
+HEALTHCHECK --interval=15s --timeout=3s --start-period=25s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/health/live >/dev/null || exit 1
+
+# exec form is required so the runtime receives SIGTERM (graceful shutdown); the shell `exec` makes dotnet PID 1.
+ENTRYPOINT ["sh", "-c", "exec dotnet \"$APP_DLL\""]

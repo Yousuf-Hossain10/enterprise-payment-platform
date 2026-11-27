@@ -1,0 +1,36 @@
+# The Docker build context is the repository root (the monorepo's services share BuildingBlocks), so everything
+# that is not source must be excluded - otherwise it is uploaded to the daemon on every build.
+
+# Version control and editors
+.git
+.gitattributes
+.gitignore
+.vs
+.vscode
+.idea
+.claude
+
+# .NET build output (rebuilt inside the image; stale local output must never leak in)
+**/bin
+**/obj
+**/TestResults
+*.user
+
+# Frontend (built by its own Dockerfile; node_modules is huge and platform-specific)
+**/node_modules
+**/dist
+**/.angular
+**/playwright-report
+**/test-results
+
+# Docs, local data and secrets
+docs
+*.md
+.env
+.env.*
+**/appsettings.Development.json
+**/appsettings.Production.json
+
+# Compose/infra files are not part of any image
+docker-compose*.yml
+infra

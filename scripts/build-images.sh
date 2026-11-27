@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Builds a container image for every deployable, tagged with the git commit (so a running container can always be
+# traced to the exact source it came from and a rollback is "run the previous SHA") and with `local` for convenience.
+#
+#   scripts/build-images.sh            # all images
+#   scripts/build-images.sh wallet     # only images whose name contains "wallet"
+#
+# Run from anywhere; the build context is always the repository root.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+SHA="$(git rev-parse --short=12 HEAD)"
+# A build from uncommitted changes must not masquerade as a clean commit.
+if [ -n "$(git status --porcelain -- src deploy global.json)" ]; then
+  SHA="${SHA}-dirty"
+fi
+
+REGISTRY="${IMAGE_PREFIX:-payment-platform}"
+FILTER="${1:-}"
+
+# name | project | assembly
+SERVICES=(
+  "identity-service|src/Services/Identity/Identity.Api/Identity.Api.csproj|Identity.Api.dll"
+  "wallet-service|src/Services/Wallet/Wallet.Api/Wallet.Api.csproj|Wallet.Api.dll"
+  "payment-service|src/Services/Payment/Payment.Api/Payment.Api.csproj|Payment.Api.dll"
+  "notification-service|src/Services/Notification/Notification.Api/Notification.Api.csproj|Notification.Api.dll"
+  "audit-service|src/Services/Audit/Audit.Api/Audit.Api.csproj|Audit.Api.dll"
+  "gateway|src/Gateway/Gateway.Api/Gateway.Api.csproj|Gateway.Api.dll"
+)
+
+built=()
+for entry in "${SERVICES[@]}"; do
+  IFS='|' read -r name project dll <<<"$entry"
+  [[ -n "$FILTER" && "$name" != *"$FILTER"* ]] && continue
+
+  echo "==> $REGISTRY/$name:$SHA"
+  docker build -f deploy/docker/Dockerfile.dotnet \
+    --build-arg "PROJECT=$project" --build-arg "APP_DLL=$dll" --build-arg "GIT_SHA=$SHA" \
+    -t "$REGISTRY/$name:$SHA" -t "$REGISTRY/$name:local" .
+  built+=("$name")
+done
+
+if [[ -z "$FILTER" || "frontend" == *"$FILTER"* ]] && [ -f deploy/docker/Dockerfile.frontend ]; then
+  echo "==> $REGISTRY/frontend:$SHA"
+  docker build -f deploy/docker/Dockerfile.frontend --build-arg "GIT_SHA=$SHA" \
+    -t "$REGISTRY/frontend:$SHA" -t "$REGISTRY/frontend:local" .
+  built+=("frontend")
+fi
+
+echo "==> built: ${built[*]:-none} (tag: $SHA)"

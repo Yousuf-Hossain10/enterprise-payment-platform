@@ -25,7 +25,7 @@ This is the outline defined in `Phase4-17_Breakdown_and_Security_Model.md`, popu
 ## 4. Network Security
 
 - Compose network segmentation (Phase 12, Day 61) — separate `edge`, `backend` and `data` networks — means only the gateway and frontend are published to the host, and a container can only reach the networks it joins (e.g. only services that own a database join `data`). No service can reach another service or datastore it has no documented reason to use.
-- TLS terminates at the gateway; internal Compose-network traffic is plaintext HTTP — mTLS between services is an explicit, documented non-goal, not an oversight, since network segmentation already provides meaningful isolation without the operational cost of a service mesh at this scale.
+- TLS terminates at the edge (a load balancer in a real deployment; this local simulation serves plain HTTP on localhost, and the services themselves do no HTTPS redirection — inside a container there is no HTTPS port to redirect to); internal Compose-network traffic is plaintext HTTP — mTLS between services is an explicit, documented non-goal, not an oversight, since network segmentation already provides meaningful isolation without the operational cost of a service mesh at this scale.
 
 ## 5. Data Protection
 

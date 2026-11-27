@@ -1,0 +1,36 @@
+# Context rules for Dockerfile.dotnet (BuildKit uses this file in preference to the root .dockerignore).
+# Everything the .NET images do not need is excluded, so editing, say, the frontend never invalidates a .NET
+# image's `COPY src/` layer (and with it the compile) - and nothing secret or local can leak in.
+
+.git
+.gitattributes
+.gitignore
+.vs
+.vscode
+.idea
+.claude
+
+**/bin
+**/obj
+**/TestResults
+*.user
+
+# Not part of any .NET image
+src/Frontend
+deploy
+scripts
+docs
+infra
+*.md
+docker-compose*.yml
+
+**/node_modules
+**/dist
+**/.angular
+**/playwright-report
+**/test-results
+
+.env
+.env.*
+**/appsettings.Development.json
+**/appsettings.Production.json

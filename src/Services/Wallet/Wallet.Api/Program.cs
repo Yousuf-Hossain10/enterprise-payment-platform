@@ -63,7 +63,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+// No HTTPS redirection here: services speak plain HTTP inside the private network and TLS terminates at the
+// edge (docs/Security-Model.md section 4). In a container there is no HTTPS port to redirect to, so the middleware
+// only logged a warning on every request.
 
 app.UseCorrelationId();
 app.UseProblemDetailsExceptionHandler();

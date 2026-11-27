@@ -1,0 +1,34 @@
+# Context rules for Dockerfile.frontend (BuildKit uses this file in preference to the root .dockerignore).
+# The frontend image needs only the Angular project and its nginx config: no .NET source, so a backend edit never
+# invalidates the frontend build, and node_modules (huge, platform-specific) is never uploaded.
+
+.git
+.gitattributes
+.gitignore
+.vs
+.vscode
+.idea
+.claude
+
+# The backend
+src/Services
+src/Gateway
+src/BuildingBlocks
+PaymentPlatform.sln
+global.json
+scripts
+docs
+infra
+*.md
+docker-compose*.yml
+
+# Frontend build output and test artefacts
+**/node_modules
+**/dist
+**/.angular
+**/playwright-report
+**/test-results
+src/Frontend/payment-platform-ui/e2e
+
+.env
+.env.*

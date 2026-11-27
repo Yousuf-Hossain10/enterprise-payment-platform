@@ -61,6 +61,17 @@ There is one real environment: a developer machine running Docker Compose. `dev`
 
 Introduced in Phase 13 as Compose override files (`deploy/compose/staging.yml`, `deploy/compose/prod.yml`) layered over the base file (`docker compose -f docker-compose.yml -f deploy/compose/prod.yml up`). Only image tag, resource limits and log verbosity vary — the set of services and networks does not, so a bug caught in dev is exercising the same topology prod runs.
 
+## Container Images (Phase 11)
+
+Every deployable has an image, built by `scripts/build-images.sh` and tagged with the **git commit** (`payment-platform/wallet-service:<sha>`, plus `:local`), so a running container can always be traced to its source and a rollback is "run the previous SHA". A build from uncommitted changes is tagged `-dirty` so it cannot masquerade as a commit.
+
+- **One Dockerfile for all six .NET services** (`deploy/docker/Dockerfile.dotnet`, parameterised by `PROJECT` and `APP_DLL`): they are built and run identically, so a shared file cannot drift between them. The build context is the repository root because services reference the shared `BuildingBlocks` projects (`.dockerignore` keeps the context small and keeps secrets and local settings out).
+- **Multi-stage**: SDK image to build, the ASP.NET runtime on Alpine to run — no compiler or build tools in the final image. A separate stage holds only the `.csproj` files so the slow `dotnet restore` layer is reused until a project file or package reference changes, not on every code edit.
+- **Non-root**: the process runs as the unprivileged `app` user (uid 1654), listens on 8080, and has `dotnet` as PID 1 so it receives SIGTERM for graceful shutdown. Verified running with a **read-only root filesystem, all capabilities dropped and `no-new-privileges`** — the hardened profile the Compose stack will use.
+- **Health**: a Docker `HEALTHCHECK` against `/health/live`; readiness (`/health/ready`, includes the database) is what the Compose start-up ordering will wait on.
+- **Size budget**: the ASP.NET runtime base is ~160 MB, so each .NET image is ~180 MB. Budgets are tracked by `scripts/check-image-sizes.sh` (200 MB for services — the base plus headroom; the tutorial's example 150 MB is not reachable without trimmed self-contained publishing, which is unsafe for reflection-heavy EF Core/Serilog/OpenTelemetry).
+- No HTTPS redirection in the services: TLS terminates at the edge, and in a container there is no HTTPS port to redirect to.
+
 ## Rollout Strategy
 
 - **Recreate / rolling restart per service** (`docker compose up -d <service>`) is the deployment mechanism. With a single host there is no zero-downtime guarantee, and none is claimed.
