@@ -1,0 +1,57 @@
+name: docker
+
+# Builds every image and holds it to the same three gates a developer runs locally - one definition of "good", not a
+# CI-only variant:
+#
+#   scripts/build-images.sh       every Dockerfile builds (multi-stage, non-root) and is tagged with the git SHA
+#   scripts/check-image-sizes.sh  no image has grown past its budget
+#   scripts/scan-images.sh        Trivy: no fixable CRITICAL/HIGH vulnerability and no secret baked into any image
+#
+# Also runs weekly: a vulnerability can be published against a base image without any code changing, and a scan that
+# only runs on commits would not notice. `docker` is the single status check branch protection requires.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"   # Mondays 05:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: build, size budget and vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build every image
+        run: bash scripts/build-images.sh
+
+      - name: Image size budgets
+        run: bash scripts/check-image-sizes.sh
+
+      # Trivy runs from its own container image against the local Docker socket; its vulnerability database is kept
+      # in a named volume. The script fails on any fixable CRITICAL/HIGH finding or embedded secret.
+      - name: Vulnerability and secret scan
+        run: bash scripts/scan-images.sh
+
+  docker:
+    name: docker
+    if: always()
+    needs: [images]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every image to have built, fit its budget and scanned clean
+        run: |
+          echo "images: ${{ needs.images.result }}"
+          [ "${{ needs.images.result }}" = "success" ]
