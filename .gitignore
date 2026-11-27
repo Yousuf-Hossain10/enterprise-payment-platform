@@ -30,3 +30,7 @@ Thumbs.db
 
 # Kind / kubeconfig exports
 kubeconfig*.yaml
+
+# Playwright
+playwright-report/
+test-results/

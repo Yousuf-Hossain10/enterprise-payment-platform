@@ -14,7 +14,18 @@ npm start          # ng serve on http://localhost:4200
 ```bash
 npm run build      # production build into dist/
 npm test           # Vitest, once:  npx ng test --watch=false
+npm run e2e        # Playwright end-to-end suite against the REAL stack (see below)
 ```
+
+## End-to-end tests
+
+`npm run e2e` drives a real browser through the real Angular app, gateway, and the Identity, Wallet and Payment services against real Postgres and RabbitMQ - nothing is mocked. Prerequisite: `docker compose up -d` at the repo root. Then `e2e/prepare.mjs` builds the .NET solution and migrates each service's database, and Playwright starts the whole stack itself (every service is configured purely through environment variables in `playwright.config.ts`, so it works on a fresh clone) and reuses anything already running locally.
+
+- The browser is the Microsoft Edge already on the machine (`E2E_CHANNEL=chrome` for Chrome); no browser download is needed.
+- The suite covers the happy path (register, open an account, add funds, pay, see the balance change), an overspend, a double-click that must not spend twice, reload/session restore, sign-out, wrong credentials, a taken email, isolation between two users, and off-site `returnUrl` rejection.
+- Identity's login limit (5 per minute per client) is raised for the suite only, via `LoginRateLimit__PermitLimit`; production keeps the real limit.
+- Locators are scoped to each page's named region: during a route change the previous page is still on screen, and both pages have an "Amount" field.
+
 
 ## Authentication
 

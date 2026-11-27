@@ -5,6 +5,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { AuthService } from '../../core/auth/auth.service';
+import { NotificationService } from '../../core/notifications/notification.service';
 import { authStub } from '../../testing/auth-testing';
 import { RegisterPage } from './register-page';
 
@@ -175,15 +176,20 @@ describe('RegisterPage', () => {
     expect(el(f).querySelector('[role="alert"]')?.textContent).toMatch(/cannot reach the server/i);
   });
 
-  it('keeps the account if signing in straight after fails, and says why instead of pretending it worked', async () => {
-    const f = await render();
+  it('sends the user to sign in, with an explanation, if signing in fails after the account was created', async () => {
+    const f = await render('/payments');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     stub.login.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429 })));
     fill(f, 'ada@example.com', GOOD);
 
     await submit(f);
 
+    // The account exists, so registering again would only say the email is taken: do not strand them here.
     expect(stub.register).toHaveBeenCalledOnce();
-    expect(el(f).querySelector('[role="alert"]')?.textContent).toMatch(/too many attempts/i);
+    expect(navigate).toHaveBeenCalledWith(['/login'], { queryParams: { returnUrl: '/payments' } });
+    const [toast] = TestBed.inject(NotificationService).toasts();
+    expect(toast.message).toContain('Your account was created');
+    expect(toast.message).toMatch(/too many attempts/i);
     expect(navigateByUrl).not.toHaveBeenCalled();
   });
 

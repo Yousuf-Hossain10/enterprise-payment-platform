@@ -40,7 +40,9 @@ builder.Services.AddScoped<IRefreshTokenHasher, Sha256RefreshTokenHasher>();
 builder.Services.AddHealthChecks()
     .AddNpgSql(builder.Configuration.GetConnectionString("IdentityDb")!, tags: [HealthCheckEndpointExtensions.ReadyTag]);
 
-builder.Services.AddRateLimiter(LoginRateLimiting.Configure);
+var loginRateLimit = builder.Configuration.GetSection("LoginRateLimit").Get<LoginRateLimitOptions>() ?? new LoginRateLimitOptions();
+builder.Services.AddRateLimiter(options => LoginRateLimiting.Configure(options, loginRateLimit));
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -69,6 +71,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+// First: everything after this (correlation, rate limiting, logging) should see the real client address.
+app.UseForwardedHeaders();
 
 app.UseHttpsRedirection();
 
