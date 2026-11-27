@@ -3,15 +3,15 @@
 The 19-phase build plan from `Enterprise_Payment_Platform_Tutorial.md` / `Sprint-Plan-Day-by-Day.md`, restated as a checklist. Check off a phase only once its Definition of Done (in the tutorial) is fully met — not just when the day-by-day task list is exhausted. This file is updated as phases complete; it is the single at-a-glance answer to "how far along is this project."
 
 - [x] **Phase 1 — Architecture & Planning** *(Days 1–4)* — all 11 `/docs` documents, full Mermaid diagram set
-- [ ] **Phase 2 — Repository Initialization** *(Days 5–6)* — monorepo scaffold, `dotnet build` + `ng build` both succeed
-- [ ] **Phase 3 — Local Infrastructure** *(Days 7–10)* — `docker compose up -d` stands up the full local infrastructure; `docker compose down -v` cleanly tears it down
-- [ ] **Phase 4 — Shared Backend Foundation Libraries** *(Days 11–16)* — `BuildingBlocks.Common`, `.Messaging`, `.Observability`, `.Security`, each with tests and a README; a throwaway "ping" service proves composition
-- [ ] **Phase 5 — Identity Service** *(Days 17–22)* — registration/login, Argon2id hashing, JWT issuance, refresh rotation/revocation, Testcontainers integration tests, OpenAPI spec, login rate limiting
-- [ ] **Phase 6 — Wallet Service** *(Days 23–30)* — ledger-based balance, optimistic concurrency, idempotent debit/credit, outbox events, parallel-debit concurrency test, reconciliation report
-- [ ] **Phase 7 — Payment Service** *(Days 31–38)* — state machine, resilient Wallet client, capture saga, idempotency-key enforcement, fault-injection test, contract tests
-- [ ] **Phase 8 — Notification Service** *(Days 39–42)* — RabbitMQ consumer, idempotent handling, DLQ + depth alert, duplicate-event test
-- [ ] **Phase 9 — Audit Service** *(Days 43–46)* — append-only schema, cross-service event consumption, paginated query API, hash-chained tamper evidence, verified query performance at 50k+ rows
-- [ ] **Phase 10 — Angular Frontend** *(Days 47–54)* — Gateway (YARP), app shell, login + silent refresh, wallet/payment views, signal-based state, Playwright happy-path e2e, accessibility pass
+- [x] **Phase 2 — Repository Initialization** *(Days 5–6)* — monorepo scaffold, `dotnet build` + `ng build` both succeed
+- [x] **Phase 3 — Local Infrastructure** *(Days 7–10)* — `docker compose up -d` stands up the full local infrastructure; `docker compose down -v` cleanly tears it down
+- [x] **Phase 4 — Shared Backend Foundation Libraries** *(Days 11–16)* — `BuildingBlocks.Common`, `.Messaging`, `.Observability`, `.Security`, each with tests and a README; a throwaway "ping" service proves composition
+- [x] **Phase 5 — Identity Service** *(Days 17–22)* — registration/login, Argon2id hashing, JWT issuance, refresh rotation/revocation, Testcontainers integration tests, OpenAPI spec, login rate limiting
+- [x] **Phase 6 — Wallet Service** *(Days 23–30)* — ledger-based balance, optimistic concurrency, idempotent debit/credit, outbox events, parallel-debit concurrency test, reconciliation report
+- [x] **Phase 7 — Payment Service** *(Days 31–38)* — state machine, resilient Wallet client, capture saga, idempotency-key enforcement, fault-injection test, contract tests
+- [x] **Phase 8 — Notification Service** *(Days 39–42)* — RabbitMQ consumer, idempotent handling, DLQ + depth alert, duplicate-event test
+- [x] **Phase 9 — Audit Service** *(Days 43–46)* — append-only schema, cross-service event consumption, paginated query API, hash-chained tamper evidence, verified query performance at 50k+ rows
+- [x] **Phase 10 — Angular Frontend** *(Days 47–54)* — Gateway (YARP), app shell, login + silent refresh, wallet/payment views, signal-based state, Playwright happy-path e2e, accessibility pass
 - [ ] **Phase 11 — Docker Packaging** *(Days 55–56)* — multi-stage non-root Dockerfiles for all services + frontend, Trivy scan clean, image size budget met
 - [ ] **Phase 12 — Compose Full Stack** *(Days 57–62)* — every service, gateway and frontend in one `docker compose up`, health-checked start-up ordering, env-file config, isolated edge/backend/data networks, smoke test
 - [ ] **Phase 13 — Environments & Operability** *(Days 63–66)* — per-environment Compose overrides, one-shot migration job, verified Postgres backup/restore, environment parity check
