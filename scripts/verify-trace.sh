@@ -55,12 +55,18 @@ fetch_trace() { # <trace id> -> JSON on stdout, empty if not found
   docker compose exec -T grafana wget -qO- --header 'Accept: application/json' "http://tempo:3200/api/traces/$1" 2>/dev/null
 }
 
+# Every service exports its spans on its own batch timer (every ~5 s), so they reach Tempo at different moments. Wait until all
+# five services and both producer spans are present (or give up after a minute) and only then judge the trace - judging earlier
+# would report a slow exporter as a missing hop.
 TRACE_JSON=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 30); do
   TRACE_JSON=$(fetch_trace "$TRACE_ID" || true)
-  # Done when the last asynchronous hop (the consumers) has been exported; spans are flushed in batches every few seconds.
-  if echo "$TRACE_JSON" | grep -q "notification-service" && echo "$TRACE_JSON" | grep -q "audit-service"; then break; fi
-  sleep 3
+  complete=true
+  for needle in gateway payment-service wallet-service notification-service audit-service "publish PaymentCaptured" "publish WalletDebited"; do
+    echo "$TRACE_JSON" | grep -q "$needle" || { complete=false; break; }
+  done
+  $complete && break
+  sleep 2
 done
 [ -n "$TRACE_JSON" ] && ok "Tempo has the trace" || { fail "Tempo has no trace $TRACE_ID"; exit 1; }
 
