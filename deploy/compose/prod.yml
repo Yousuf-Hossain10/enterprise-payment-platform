@@ -5,9 +5,9 @@
 # Differs from the other environments only in: image tag, limits, log level, log rotation, published ports.
 services:
   migrate:
-    image: payment-platform/migrate:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/migrate:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
   identity-service:
-    image: payment-platform/identity-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/identity-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:
       Serilog__MinimumLevel__Default: Warning
       Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Warning
@@ -24,7 +24,7 @@ services:
         max-size: "10m"
         max-file: "5"
   wallet-service:
-    image: payment-platform/wallet-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/wallet-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:
       Serilog__MinimumLevel__Default: Warning
       Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Warning
@@ -41,7 +41,7 @@ services:
         max-size: "10m"
         max-file: "5"
   payment-service:
-    image: payment-platform/payment-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/payment-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:
       Serilog__MinimumLevel__Default: Warning
       Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Warning
@@ -58,7 +58,7 @@ services:
         max-size: "10m"
         max-file: "5"
   notification-service:
-    image: payment-platform/notification-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/notification-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:
       Serilog__MinimumLevel__Default: Warning
       Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Warning
@@ -75,7 +75,7 @@ services:
         max-size: "10m"
         max-file: "5"
   audit-service:
-    image: payment-platform/audit-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/audit-service:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:
       Serilog__MinimumLevel__Default: Warning
       Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Warning
@@ -92,7 +92,7 @@ services:
         max-size: "10m"
         max-file: "5"
   gateway:
-    image: payment-platform/gateway:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/gateway:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     environment:
       Serilog__MinimumLevel__Default: Warning
       Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Warning
@@ -109,7 +109,7 @@ services:
         max-size: "10m"
         max-file: "5"
   frontend:
-    image: payment-platform/frontend:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
+    image: ${IMAGE_PREFIX:-payment-platform}/frontend:${IMAGE_TAG:?IMAGE_TAG is required - the git SHA the images were built from}
     logging:
       driver: json-file
       options:

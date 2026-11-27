@@ -1,0 +1,4 @@
+# Labels of the self-hosted runner (docs/CI-CD.md), so actionlint knows `payment-platform` is a real runner label.
+self-hosted-runner:
+  labels:
+    - payment-platform

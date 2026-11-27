@@ -34,3 +34,6 @@ test-results/
 
 # Database backups (contain real data)
 backups/
+
+# Which release the deploy script last verified
+deploy/.state/

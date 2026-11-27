@@ -1,0 +1,58 @@
+name: rollback
+
+# Puts an earlier release back: redeploys the images of a previously released version, behind the same manual approval
+# gate as a release, and proves the result with the smoke test. No rebuilding - a rollback must not depend on being able
+# to build the old code again; it redeploys images that already exist in the registry.
+#
+# Run it from the Actions tab: choose the version to go back to (a version that was released, e.g. v1.3.0).
+#
+# Note on schema changes: the migration job only moves forward. Rolling back is safe only if the release being left was
+# backward-compatible with this one (expand/contract migrations) - see docs/CI-CD.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Previously released version to redeploy, e.g. v1.3.0"
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: redeploy ${{ inputs.version }}
+    environment: production
+    runs-on: [self-hosted, payment-platform]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_STATE_DIR: ${{ github.workspace }}/../.payment-platform-deploy-state
+    steps:
+      # The compose files of the release being restored, not today's: topology can change between releases.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+          clean: false
+
+      - name: Registry name (GHCR requires lower case)
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/payment-platform" >> "$GITHUB_ENV"
+
+      - name: Deployment configuration
+        run: |
+          [ -f "$HOME/payment-platform.env" ] || { echo "::error::$HOME/payment-platform.env is missing on this runner"; exit 1; }
+          cp "$HOME/payment-platform.env" .env
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # --no-rollback: if the version being restored fails too, there is nothing earlier to fall back to - leave it in
+      # place for inspection and fail loudly rather than flip-flopping.
+      - name: Redeploy and verify
+        run: bash scripts/deploy.sh "${{ inputs.version }}" --no-rollback

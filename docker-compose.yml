@@ -175,7 +175,7 @@ services:
   # completing successfully (below), so none of them starts against an unmigrated or half-migrated database - and none
   # of them connects as a role that could migrate even if asked to (ADR-0021).
   migrate:
-    image: payment-platform/migrate:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/migrate:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.migrate
@@ -204,7 +204,7 @@ services:
       # Failed-and-successful sign-ins allowed per client per minute. 5 is the production value; the end-to-end suite signs in far
       # more often than a person would and sets LOGIN_RATE_LIMIT_PER_MINUTE higher for its throwaway stack (never in .env for real use).
       LoginRateLimit__PermitLimit: ${LOGIN_RATE_LIMIT_PER_MINUTE:-5}
-    image: payment-platform/identity-service:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/identity-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
       args:
@@ -222,7 +222,7 @@ services:
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
       ConnectionStrings__WalletDb: "Host=postgres;Port=5432;Database=wallet;Username=wallet_app;Password=${WALLET_DB_PASSWORD}"
-    image: payment-platform/wallet-service:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/wallet-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
       args:
@@ -242,7 +242,7 @@ services:
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
       ConnectionStrings__PaymentDb: "Host=postgres;Port=5432;Database=payment;Username=payment_app;Password=${PAYMENT_DB_PASSWORD}"
-    image: payment-platform/payment-service:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/payment-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
       args:
@@ -264,7 +264,7 @@ services:
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
       ConnectionStrings__NotificationDb: "Host=postgres;Port=5432;Database=notification;Username=notification_app;Password=${NOTIFICATION_DB_PASSWORD}"
-    image: payment-platform/notification-service:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/notification-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
       args:
@@ -284,7 +284,7 @@ services:
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
       ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=audit;Username=audit_writer;Password=${AUDIT_WRITER_PASSWORD}"
-    image: payment-platform/audit-service:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/audit-service:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
       args:
@@ -305,7 +305,7 @@ services:
     networks: [edge, to-identity, to-wallet, to-payment, to-notification, to-audit]
     <<: *dotnet-service
     environment: *dotnet-environment
-    image: payment-platform/gateway:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/gateway:${IMAGE_TAG:-local}
     build:
       <<: *dotnet-build
       args:
@@ -332,7 +332,7 @@ services:
         limits:
           cpus: "0.5"
           memory: 64M
-    image: payment-platform/frontend:${IMAGE_TAG:-local}
+    image: ${IMAGE_PREFIX:-payment-platform}/frontend:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.frontend

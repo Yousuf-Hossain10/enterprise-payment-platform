@@ -4,6 +4,8 @@
 #
 #   scripts/build-images.sh            # all images
 #   scripts/build-images.sh wallet     # only images whose name contains "wallet"
+#   VERSION=v1.4.0 scripts/build-images.sh    # additionally tag every image with a human-readable release version
+#   IMAGE_PREFIX=ghcr.io/owner/payment-platform scripts/build-images.sh   # name the images for a registry
 #
 # Run from anywhere; the build context is always the repository root.
 set -euo pipefail
@@ -18,6 +20,7 @@ if [ -n "$(git status --porcelain -- src deploy global.json)" ]; then
 fi
 
 REGISTRY="${IMAGE_PREFIX:-payment-platform}"
+VERSION="${VERSION:-}"
 FILTER="${1:-}"
 
 # name | project | assembly
@@ -38,22 +41,24 @@ for entry in "${SERVICES[@]}"; do
   echo "==> $REGISTRY/$name:$SHA"
   docker build -f deploy/docker/Dockerfile.dotnet \
     --build-arg "PROJECT=$project" --build-arg "APP_DLL=$dll" --build-arg "GIT_SHA=$SHA" \
-    -t "$REGISTRY/$name:$SHA" -t "$REGISTRY/$name:local" .
+    -t "$REGISTRY/$name:$SHA" -t "$REGISTRY/$name:local" ${VERSION:+-t "$REGISTRY/$name:$VERSION"} .
   built+=("$name")
 done
 
 if [[ -z "$FILTER" || "migrate" == *"$FILTER"* ]]; then
   echo "==> $REGISTRY/migrate:$SHA"
   docker build -f deploy/docker/Dockerfile.migrate --build-arg "GIT_SHA=$SHA" \
-    -t "$REGISTRY/migrate:$SHA" -t "$REGISTRY/migrate:local" .
+    -t "$REGISTRY/migrate:$SHA" -t "$REGISTRY/migrate:local" ${VERSION:+-t "$REGISTRY/migrate:$VERSION"} .
   built+=("migrate")
 fi
 
 if [[ -z "$FILTER" || "frontend" == *"$FILTER"* ]] && [ -f deploy/docker/Dockerfile.frontend ]; then
   echo "==> $REGISTRY/frontend:$SHA"
   docker build -f deploy/docker/Dockerfile.frontend --build-arg "GIT_SHA=$SHA" \
-    -t "$REGISTRY/frontend:$SHA" -t "$REGISTRY/frontend:local" .
+    -t "$REGISTRY/frontend:$SHA" -t "$REGISTRY/frontend:local" ${VERSION:+-t "$REGISTRY/frontend:$VERSION"} .
   built+=("frontend")
 fi
 
-echo "==> built: ${built[*]:-none} (tag: $SHA)"
+echo "==> built: ${built[*]:-none} (tag: $SHA${VERSION:+, $VERSION})"
+# The SHA, for scripts that need to refer to what was just built.
+[ -n "${GITHUB_OUTPUT:-}" ] && echo "sha=$SHA" >> "$GITHUB_OUTPUT"
