@@ -40,25 +40,47 @@ x-rabbitmq-environment: &rabbitmq-environment
   RabbitMq__UserName: ${RABBITMQ_USER:?RABBITMQ_USER is required - copy .env.example to .env}
   RabbitMq__Password: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required - copy .env.example to .env}
 
-# Three networks, so a compromised or misbehaving container can only reach what it needs:
+# Networks. Docker has no per-port rules inside a network - everything on one network can reach everything else on it -
+# so isolation comes from giving each container only the networks it needs, and nothing broader than a pair:
 #
-#   edge     frontend <-> gateway            the only path from outside (via the frontend's published port) to the API
-#   backend  gateway <-> the five services   service-to-service calls (Payment -> Wallet); `internal`: no route out
-#   data     services <-> Postgres, RabbitMQ, Redis, Prometheus   nothing that isn't a service reaches a datastore
+#   edge          frontend <-> gateway                  the only path from outside (the frontend's published port) to the API
+#   to-<name>     gateway <-> one service               one per service the gateway fronts; the service is reachable from
+#                                                       the gateway and nobody else (Payment also joins to-wallet: the one
+#                                                       service-to-service call, Payment -> Wallet)
+#   data-<name>   one service <-> its datastores        a service reaches Postgres (and RabbitMQ if it uses it) but never
+#                                                       shares a network with another service
+#   monitoring    Prometheus <-> RabbitMQ               what Prometheus scrapes
+#   cache         Redis                                 nothing uses it yet; kept off every other network
 #
-# The frontend is on `edge` only, so it cannot reach a service or a database even if it were compromised; the gateway
-# is the one container on both `edge` and `backend`; a service is never reachable from `edge`, and the datastores are
-# never reachable from `edge` or `backend`. The infrastructure's host ports (Postgres, RabbitMQ, Redis, Prometheus) exist
-# so a service can be run from the IDE; they are bound to 127.0.0.1 so they are not reachable from other machines.
+# So: the frontend (edge only) cannot reach a service or a datastore; the gateway reaches every service but no datastore;
+# no service can reach another except Payment -> Wallet. All of them except `edge` are `internal` (no route out); the
+# datastores need the host-published ports that let a service run from the IDE, so Postgres, RabbitMQ and Prometheus sit
+# on non-internal networks and those ports are bound to 127.0.0.1 (not reachable from other machines).
+# Known limit: all services share one Postgres instance, so network isolation cannot stop a service from connecting to
+# another service's *database* - that is credentials, not networking (docs/Deployment-Strategy.md, Network Isolation).
 networks:
   edge:
-  backend:
+  to-identity:
     internal: true
-  data:
+  to-wallet:
+    internal: true
+  to-payment:
+    internal: true
+  to-notification:
+    internal: true
+  to-audit:
+    internal: true
+  data-identity:
+  data-wallet:
+  data-payment:
+  data-notification:
+  data-audit:
+  monitoring:
+  cache:
 
 services:
   postgres:
-    networks: [data]
+    networks: [data-identity, data-wallet, data-payment, data-notification, data-audit]
     restart: unless-stopped
     deploy:
       resources:
@@ -84,7 +106,7 @@ services:
       retries: 10
 
   rabbitmq:
-    networks: [data]
+    networks: [data-wallet, data-payment, data-notification, data-audit, monitoring]
     restart: unless-stopped
     deploy:
       resources:
@@ -108,7 +130,7 @@ services:
       retries: 10
 
   redis:
-    networks: [data]
+    networks: [cache]
     restart: unless-stopped
     deploy:
       resources:
@@ -133,7 +155,7 @@ services:
   # Scrapes RabbitMQ and evaluates the dead-letter-queue alert
   # (infra/prometheus/alerts/rabbitmq-dlq.yml). UI: http://localhost:39090/alerts
   prometheus:
-    networks: [data]
+    networks: [monitoring]
     restart: unless-stopped
     deploy:
       resources:
@@ -158,7 +180,7 @@ services:
   # uses these Compose service names. Secrets (database and broker credentials, the JWT key) come from .env.
 
   identity-service:
-    networks: [backend, data]
+    networks: [to-identity, data-identity]
     <<: *dotnet-service
     environment:
       <<: *dotnet-environment
@@ -174,7 +196,7 @@ services:
         condition: service_healthy
 
   wallet-service:
-    networks: [backend, data]
+    networks: [to-wallet, data-wallet]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -192,7 +214,7 @@ services:
         condition: service_healthy
 
   payment-service:
-    networks: [backend, data]
+    networks: [to-payment, to-wallet, data-payment]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -212,7 +234,7 @@ services:
         condition: service_healthy
 
   notification-service:
-    networks: [backend, data]
+    networks: [to-notification, data-notification]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -230,7 +252,7 @@ services:
         condition: service_healthy
 
   audit-service:
-    networks: [backend, data]
+    networks: [to-audit, data-audit]
     <<: *dotnet-service
     environment:
       <<: [*dotnet-environment, *rabbitmq-environment]
@@ -251,7 +273,7 @@ services:
   # from outside (the Wallet debit/credit endpoints are not routed at all). Not published to the host: the frontend's
   # nginx proxies /api here, so the browser sees one origin.
   gateway:
-    networks: [edge, backend]
+    networks: [edge, to-identity, to-wallet, to-payment, to-notification, to-audit]
     <<: *dotnet-service
     environment: *dotnet-environment
     image: payment-platform/gateway:local

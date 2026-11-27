@@ -77,19 +77,37 @@ Every deployable has an image, built by `scripts/build-images.sh` and tagged wit
 
 ## Network Isolation (Phase 12)
 
-The Compose stack uses three networks (`docker-compose.yml`, `networks:`):
+Docker has no per-port rules inside a network: everything attached to one network can reach everything else on it. So isolation here is built by giving each container only the networks it needs, and never a network shared with something it has no business talking to (`docker-compose.yml`, `networks:`):
 
-| Network | Members | Purpose |
+| Network | Members | What it allows |
 |---|---|---|
-| `edge` | frontend, gateway | the only route from outside to the API: the frontend's published port, then its `/api` proxy to the gateway |
-| `backend` (`internal`) | gateway, the five services | service-to-service calls (Payment → Wallet); no route out of it |
-| `data` | the five services, Postgres, RabbitMQ, Redis, Prometheus | nothing that is not a service can reach a datastore |
+| `edge` | frontend, gateway | the only path from outside to the API: the frontend's published port, then its `/api` proxy to the gateway |
+| `to-identity`, `to-wallet`, `to-payment`, `to-notification`, `to-audit` (`internal`) | the gateway + that one service (`to-wallet` also has Payment) | the gateway reaching a service; Payment reaching Wallet — the one service-to-service call in the system |
+| `data-identity`, `data-wallet`, `data-payment`, `data-notification`, `data-audit` | one service + Postgres (+ RabbitMQ for the four that use messaging) | a service reaching its datastores, and no other service |
+| `monitoring` | Prometheus, RabbitMQ | what Prometheus scrapes |
+| `cache` | Redis | nothing uses Redis yet, so nothing can reach it |
 
-The frontend is on `edge` only, so even a compromised frontend container cannot reach a service or a database; the gateway is the one container on both `edge` and `backend`, and never touches a datastore; services are never reachable from `edge`. Only the frontend publishes a port. The infrastructure host ports (Postgres, RabbitMQ, Redis, Prometheus) exist so a service can be run from the IDE and are bound to `127.0.0.1`, so they are not reachable from other machines.
+Consequences, each proven by `scripts/verify-network-isolation.sh`: the frontend cannot reach a service or a datastore; the gateway reaches every service but no datastore; Notification and Audit cannot call Wallet (or any other service); only Payment (besides the gateway) can reach Wallet; Identity cannot reach the broker. Only the frontend publishes a port. The infrastructure host ports (Postgres, RabbitMQ, Redis, Prometheus) exist so a service can be run from the IDE and are bound to `127.0.0.1`, so other machines cannot reach them.
 
-`scripts/verify-network-isolation.sh` proves this by attempting connections from inside the running containers (every "must work" is paired with "must not work" checks on the same targets) and by inspecting what is published on the host.
+The script makes 41 connection attempts from inside the running containers — every "must work" is paired with "must not work" checks on the same targets, so a script that cannot fail cannot pass — and inspects what is published on the host. `scripts/smoke-test.sh` runs it as its last step.
 
-**Known limit:** `backend` is `internal`, but the services also sit on `data`, which is not, so a compromised service could still make outbound connections. Making `data` internal as well would block that but also stops the loopback-published infrastructure ports, which the IDE workflow needs; Phase 13's per-environment overrides are the place to publish those ports only in the local environment and then make `data` internal everywhere else.
+**Known limits** (both worth stating plainly rather than leaving to be discovered):
+
+- **One Postgres instance.** Network isolation cannot stop a service connecting to another service's *database*, because they are all databases on the same server. Separation there is credentials, and today every service except Audit connects as the same owner role. Per-service database roles (each able to reach only its own database) are the fix and belong with Phase 16's hardening.
+- **Pair networks are bidirectional.** Payment and Wallet share `to-wallet`, so Wallet can open a connection to Payment as well as the reverse. The callee authenticates every call by its JWT, so reachability alone grants nothing.
+- **Egress.** The `data-*` networks are not `internal` (the host-published infrastructure ports need that), so a service can still make outbound connections. Phase 13's per-environment overrides are the place to publish those ports only locally and make everything `internal` elsewhere.
+
+## Full-Stack Smoke Test (Phase 12)
+
+```bash
+cp .env.example .env
+docker compose up -d postgres rabbitmq
+scripts/migrate-local.sh            # until Phase 13's migration job: creates the tables
+docker compose up -d --build
+scripts/smoke-test.sh
+```
+
+The services do not migrate themselves, so on an empty database they fail fast (the outbox dispatcher cannot find its table) and restart until the schema exists; running the migrations first avoids the churn. Phase 13 replaces `migrate-local.sh` with a one-shot job in the Compose file so a plain `docker compose up` is enough. `smoke-test.sh` asserts: every service healthy; register, sign-in, open account, fund 100, pay 30, capture (replay is idempotent), balance exactly 70; unauthenticated calls and the Wallet debit endpoint are refused at the gateway; Notification sent and Audit recorded the events; nothing in any dead-letter queue; and the network checks above. It was also run against a stopped Notification service to prove it fails when it should.
 
 ## Rollout Strategy
 

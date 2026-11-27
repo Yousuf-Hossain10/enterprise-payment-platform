@@ -40,7 +40,7 @@ for target in "identity-service 8080" "wallet-service 8080" "payment-service 808
   expect_blocked frontend $target
 done
 
-echo "gateway (edge + backend): may reach the services, never a datastore"
+echo "gateway (edge + every to-<service> network): may reach the services, never a datastore"
 for svc in identity-service wallet-service payment-service notification-service audit-service; do
   expect_reachable gateway "$svc" 8080
 done
@@ -48,12 +48,22 @@ expect_blocked gateway postgres 5432
 expect_blocked gateway rabbitmq 5672
 expect_blocked gateway redis 6379
 
-echo "services (backend + data): may reach their datastores; are never reachable from the frontend"
+echo "services: reach their datastores; reach no other service except Payment -> Wallet"
+# (Payment and Wallet share a pair network and Docker networks are bidirectional, so Wallet -> Payment is not asserted
+# blocked: the callee authenticates every call by its JWT instead. See docs/Deployment-Strategy.md.)
 expect_reachable identity-service postgres 5432
 expect_reachable wallet-service postgres 5432
 expect_reachable wallet-service rabbitmq 5672
 expect_reachable payment-service wallet-service 8080
 expect_blocked identity-service frontend 8080
+expect_blocked notification-service wallet-service 8080
+expect_blocked audit-service wallet-service 8080
+expect_blocked identity-service wallet-service 8080
+expect_blocked notification-service audit-service 8080
+expect_blocked audit-service identity-service 8080
+expect_blocked payment-service identity-service 8080
+expect_blocked identity-service rabbitmq 5672   # Identity has no messaging, so no route to the broker
+expect_blocked audit-service redis 6379
 
 echo "host: only the frontend serves traffic; infrastructure ports are loopback-only"
 if curl -fs -o /dev/null "http://localhost:${FRONTEND_HOST_PORT:-4200}/healthz"; then
