@@ -13,7 +13,7 @@ docker compose down         # stop; data is kept in named volumes
 docker compose down -v      # stop and wipe all data (fresh start)
 ```
 
-Application services run from the IDE or `dotnet run` against the published host ports until Phase 12 containerizes them into the same Compose file.
+Application services run in the same Compose stack (`docker compose up -d --build`), or from the IDE / `dotnet run` against the published host ports with `docker compose up -d postgres rabbitmq`. The published infrastructure ports are a **dev-environment** feature (`deploy/compose/dev.yml`).
 
 | Component | Host port | Notes |
 |---|---|---|
@@ -53,13 +53,26 @@ Any service that references both `BuildingBlocks.Observability` (for `AddNpgsql(
 
 There is one real environment: a developer machine running Docker Compose. `dev`, `staging` and `prod` are **configuration variants of the same Compose file**, not separate infrastructure — stated explicitly so the distinction isn't mistaken for a claim of real multi-environment hosting.
 
-| Environment | Purpose | How it differs |
+| Environment | Purpose | How it differs (and only this) |
 |---|---|---|
-| **dev** | Local iteration; the default for the whole project | Relaxed resource limits, `Debug` logging, infra ports published to the host |
-| **staging** | A dress rehearsal of the production configuration | Production-like resource limits, `Information` logging |
-| **prod** | The "as if this were real" configuration, built and pushed by the CI release job behind a manual approval gate (Phase 14) | Strict resource limits, restart policies, only the gateway published, images pinned to a git SHA |
+| **dev** (`deploy/compose/dev.yml`) | Local iteration; the default | Infrastructure ports published on loopback, `Debug` logging, relaxed limits (2 CPU / 768 MB per .NET service), images built locally and tagged `local` |
+| **staging** (`staging.yml`) | A dress rehearsal of the production configuration | Images pinned to `IMAGE_TAG`, base file's production-like limits, `Information` logging, rotated container logs, no infrastructure ports |
+| **prod** (`prod.yml`) | The "as if this were real" configuration, deployed by the CI release job behind a manual approval gate (Phase 14) | Images pinned to a git SHA and never built on the host (`up --no-build`), `Warning` logging, memory reservations on top of the limits, rotated logs, nothing published but the frontend |
 
-Introduced in Phase 13 as Compose override files (`deploy/compose/staging.yml`, `deploy/compose/prod.yml`) layered over the base file (`docker compose -f docker-compose.yml -f deploy/compose/prod.yml up`). Only image tag, resource limits and log verbosity vary — the set of services and networks does not, so a bug caught in dev is exercising the same topology prod runs.
+The base file, `docker-compose.yml`, is the **topology**: which services exist, their networks, health checks, dependencies and restart policies. It is identical in every environment. An override may change only **image tag, resource limits, log level, log rotation and published ports** — never which services or networks exist — so a bug caught in dev is exercising the same topology production runs. `scripts/check-environment-parity.sh` (Day 66) turns that rule into a test.
+
+```bash
+# select the environment with COMPOSE_FILE in .env (dev is the default in .env.example), or with -f:
+docker compose -f docker-compose.yml -f deploy/compose/prod.yml config --quiet      # validate the merged file
+IMAGE_TAG=$(git rev-parse --short HEAD) docker compose -f docker-compose.yml -f deploy/compose/prod.yml up -d --no-build
+```
+
+Notes:
+
+- The only door in is the frontend (`edge` network, port `4200`, `FRONTEND_HOST_PORT`); the gateway itself is not published — the frontend's nginx proxies `/api` to it so the browser sees one origin. The original plan said "only the gateway published"; this is the same intent with the frontend in front.
+- Infrastructure ports live only in `dev.yml`. Compose appends list-valued keys (`ports`) from an override to the base's list rather than replacing them, so the base file cannot carry them or prod could not drop them.
+- Log level is `Serilog__MinimumLevel__Default` (and the `Microsoft.AspNetCore` override) on the six .NET services. Note that the `Logging:LogLevel` section in each `appsettings.json` is **not** read by Serilog — the services log through `UsePlatformSerilog`, which reads `Serilog:*` — so it is these variables, not that section, that control verbosity.
+- Staging and prod refuse to start without `IMAGE_TAG` (`${IMAGE_TAG:?...}`), so an unpinned `latest`-style deployment cannot happen by omission. Images are tagged with the commit SHA by `scripts/build-images.sh`; pushing them to a registry arrives with Phase 14's release job.
 
 ## Container Images (Phase 11)
 

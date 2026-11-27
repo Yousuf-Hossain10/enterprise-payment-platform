@@ -1,0 +1,77 @@
+# Local development: infrastructure ports published on loopback (so a service can be run from the IDE against it),
+# Debug logging, and generous limits so a debugger or a slow laptop does not get a service OOM-killed.
+# Differs from the other environments only in: published ports, log level, resource limits. Image tags default to
+# "local" (built by `docker compose up --build`).
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-34567}:5432"
+
+  rabbitmq:
+    ports:
+      - "127.0.0.1:${RABBITMQ_AMQP_HOST_PORT:-35672}:5672"       # AMQP
+      - "127.0.0.1:${RABBITMQ_UI_HOST_PORT:-35673}:15672"        # management UI -> http://localhost:35673
+      - "127.0.0.1:${RABBITMQ_METRICS_HOST_PORT:-35692}:15692"   # Prometheus metrics
+
+  redis:
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-36379}:6379"
+
+  prometheus:
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-39090}:9090"
+
+  identity-service:
+    environment:
+      Serilog__MinimumLevel__Default: Debug
+      Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Information
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768M
+  wallet-service:
+    environment:
+      Serilog__MinimumLevel__Default: Debug
+      Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Information
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768M
+  payment-service:
+    environment:
+      Serilog__MinimumLevel__Default: Debug
+      Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Information
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768M
+  notification-service:
+    environment:
+      Serilog__MinimumLevel__Default: Debug
+      Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Information
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768M
+  audit-service:
+    environment:
+      Serilog__MinimumLevel__Default: Debug
+      Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Information
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768M
+  gateway:
+    environment:
+      Serilog__MinimumLevel__Default: Debug
+      Serilog__MinimumLevel__Override__Microsoft.AspNetCore: Information
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768M
